@@ -52,6 +52,12 @@ keyPassword=****
 
 `archive-carousel-prototype.html` 为 3D 档案卡轮播的参数化 Web 原型，`archive-carousel-params.json` 为对应调优参数。
 
+## 设计灵感与致谢
+
+本项目的界面视觉体系（Analysis OS / 档案实验室风格）、色彩与动效语言等前端设计灵感，源于明日方舟特别映像《莱茵生命：访问》（Arknights Special Video: Rhine Lab — Access）。
+
+相关原作角色、名称与影像内容版权归鹰角网络（Hypergryph）及原作者所有；本项目为非商业、学习与个人效率用途的开源项目，未包含或再分发原视频素材，与官方无任何关联。
+
 ## 第三方资源
 
 `feature/pomodoro/src/main/assets/scene-host/vendor/` 下的运行时文件保留各自原始许可，不适用本仓库的 MIT-NC 许可：
