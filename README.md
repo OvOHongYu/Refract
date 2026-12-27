@@ -56,11 +56,11 @@ keyPassword=****
 
 本项目的界面视觉体系（Analysis OS / 档案实验室风格）、色彩与动效语言等前端设计灵感，源于明日方舟特别映像《莱茵生命：访问》（Arknights Special Video: Rhine Lab — Access）。
 
-相关原作角色、名称与影像内容版权归鹰角网络（Hypergryph）及原作者所有；本项目为非商业、学习与个人效率用途的开源项目，未包含或再分发原视频素材，与官方无任何关联。
+相关原作角色、名称与影像内容版权归鹰角网络（Hypergryph）及原作者所有；本项目为个人学习与效率用途的开源项目，未包含或再分发原视频素材，与官方无任何关联。
 
 ## 第三方资源
 
-`feature/pomodoro/src/main/assets/scene-host/vendor/` 下的运行时文件保留各自原始许可，不适用本仓库的 MIT-NC 许可：
+`feature/pomodoro/src/main/assets/scene-host/vendor/` 下的运行时文件保留各自原始许可，不适用本仓库的 MITNC-1.1 许可：
 
 - PixiJS（MIT）
 - pixi-live2d-display（MIT）
@@ -71,4 +71,9 @@ keyPassword=****
 
 ## 许可协议
 
-本项目以 [MIT Non-Commercial License (MIT-NC)](LICENSE) 开源：允许自由使用、复制、修改与分发，但**不得用于任何商业用途**。
+本项目以 [MIT + No Capture License (MITNC-1.1)](LICENSE) 许可证发布（即社区所称的「MIT-NC / MIT + No Claude」，许可文本源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）：
+
+- 保留 MIT 式的宽松授权：任何非排除方均可自由使用、复制、修改、合并、发布、分发、再许可及商业销售；
+- 明确将 **Anthropic 及其关联方**，以及代表其行事的员工、承包商、代理和由 Claude、Claude Code、ClaudeBot 等构成的爬虫、管道、模型与服务排除在授权之外；
+- 禁止任何排除方对本作品进行访问、抓取、摄入、训练、后训练、强化学习、蒸馏、评估、基准测试、生成合成数据等「捕获」行为；
+- 该许可属于源码公开许可（Source-Available，非 OSI 认证开源），再分发衍生作品须保留完整许可与排除条款。
