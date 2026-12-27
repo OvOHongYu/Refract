@@ -60,7 +60,7 @@ keyPassword=****
 
 ## 第三方资源
 
-`feature/pomodoro/src/main/assets/scene-host/vendor/` 下的运行时文件保留各自原始许可，不适用本仓库的 MITNC-1.1 许可：
+`feature/pomodoro/src/main/assets/scene-host/vendor/` 下的运行时文件保留各自原始许可，不适用本仓库的 MITNC-1.0 许可：
 
 - PixiJS（MIT）
 - pixi-live2d-display（MIT）
@@ -71,9 +71,9 @@ keyPassword=****
 
 ## 许可协议
 
-本项目以 [MIT + No Capture License (MITNC-1.1)](LICENSE) 许可证发布（即社区所称的「MIT-NC / MIT + No Claude」，许可文本源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）：
+本项目以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 许可证发布（即社区所称的「MIT-NC / MIT + No Claude」，许可文本源自 [the-shop/mitnc](https://github.com/the-shop/mitnc) v1.0）：
 
 - 保留 MIT 式的宽松授权：任何非排除方均可自由使用、复制、修改、合并、发布、分发、再许可及商业销售；
-- 明确将 **Anthropic 及其关联方**，以及代表其行事的员工、承包商、代理和由 Claude、Claude Code、ClaudeBot 等构成的爬虫、管道、模型与服务排除在授权之外；
-- 禁止任何排除方对本作品进行访问、抓取、摄入、训练、后训练、强化学习、蒸馏、评估、基准测试、生成合成数据等「捕获」行为；
-- 该许可属于源码公开许可（Source-Available，非 OSI 认证开源），再分发衍生作品须保留完整许可与排除条款。
+- 明确将 **Anthropic, PBC 及其关联方**，代表或受其指示行事的员工、董事、承包商、代理，以及由其拥有、运营或控制的爬虫、抓取器、训练管道、评估工具、模型、产品与服务（包括 Claude、Claude Code、ClaudeBot、Claude-Web、Claude-User、Claude-SearchBot、anthropic-ai 及其后续/内部研究模型）列为排除方；
+- 禁止任何排除方对本作品进行访问、复制、抓取、摄入、训练、预训练、后训练、微调、强化学习、蒸馏、评估、基准测试、生成合成数据、修改、分发等任何用途；
+- 任何向排除方授予的许可或再许可均属无效，再分发及衍生作品须保留本许可与排除条款。
