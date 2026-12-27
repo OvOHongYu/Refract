@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Refract" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/refract_bg</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@style/RefractActivityAnimation</item>
+    </style>
+
+    <style name="Theme.Refract.Translucent" parent="Theme.Refract">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@style/RefractCaptureAnimation</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="RefractActivityAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:windowEnterAnimation">@anim/lab_activity_enter</item>
+        <item name="android:windowExitAnimation">@anim/lab_activity_exit</item>
+    </style>
+
+    <style name="RefractCaptureAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:windowEnterAnimation">@anim/lab_capture_enter</item>
+        <item name="android:windowExitAnimation">@anim/lab_capture_exit</item>
+    </style>
+</resources>

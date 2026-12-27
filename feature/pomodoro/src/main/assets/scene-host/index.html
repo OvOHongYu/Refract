@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:;" />
+    <link rel="stylesheet" href="vendor/spine-player.min.css" />
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: transparent !important;
+        }
+        #stage {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent !important;
+        }
+        #live2d-canvas {
+            position: absolute;
+            inset: 0;
+            display: none;
+            width: 100%;
+            height: 100%;
+            background: transparent !important;
+        }
+        #spine-host {
+            position: absolute;
+            inset: 0;
+            display: none;
+            width: 100%;
+            height: 100%;
+            background: transparent !important;
+        }
+        #spine-host .spine-player {
+            background: transparent !important;
+            width: 100% !important;
+            height: 100% !important;
+        }
+        #spine-host canvas {
+            background: transparent !important;
+        }
+    </style>
+</head>
+<body>
+<div id="stage">
+    <canvas id="live2d-canvas"></canvas>
+    <div id="spine-host"></div>
+</div>
+<script src="vendor/pixi.min.js"></script>
+<script src="vendor/live2dcubismcore.min.js"></script>
+<script src="vendor/live2d.cubism4.min.js"></script>
+<script src="vendor/spine-player.min.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

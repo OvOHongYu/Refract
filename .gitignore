@@ -1,0 +1,21 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+*.log
+/.idea
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.apk
+*.aab
+
+# Local tooling / signing secrets (never commit)
+.trae/
+.screenshots/
+.trae-html-share-packages/
+/signing/
+keystore.properties

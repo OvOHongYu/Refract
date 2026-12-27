@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>立板轮播手调原型 · geom=1 基准 · 竖向上凸</title>
+<style>
+  :root {
+    --bg: #E5E3DF; --paper: #F5F4F0; --ink: #0B0C0A; --sub: #595B55; --tertiary: #6E7069;
+    --line: rgba(11,12,10,.20); --lime: #C0E332; --amber: #E47E19; --perspective: 3400px;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  input[type=number] { user-select: text; -webkit-user-select: text; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(90deg, transparent 0%, rgba(255,255,255,.22) 20%, transparent 38%, rgba(255,255,255,.16) 64%, transparent 84%),
+      linear-gradient(180deg, #EAE8E4 0%, #E5E3DF 58%, #D6D2CA 100%);
+  }
+
+  .brand { position: fixed; top: 18px; left: 24px; z-index: 20; pointer-events: none; }
+  .brand .l1 { font-weight: 900; font-size: 15px; letter-spacing: 1.2px; line-height: 16px; }
+  .brand .l2 { font: 9px/12px ui-monospace, Consolas, monospace; color: var(--sub); letter-spacing: .8px; }
+  .brand .l3 { display: flex; align-items: center; gap: 5px; font: 700 11px/14px ui-monospace, Consolas, monospace; margin-top: 1px; }
+  .brand .l3 b { background: var(--ink); color: var(--paper); padding: 0 4px; font-size: 9px; }
+  .brand h1 { margin: 8px 0 2px; font-size: 24px; line-height: 28px; font-weight: 900; letter-spacing: -.5px; }
+  .brand .sub { font: 9.5px/14px ui-monospace, Consolas, monospace; color: var(--sub); }
+
+  .panel {
+    position: fixed; top: 14px; right: 14px; bottom: 92px; width: 326px; z-index: 30;
+    background: rgba(245,244,240,.97); border: 1px solid var(--line); border-radius: 2px;
+    box-shadow: 0 8px 26px rgba(30,24,14,.10); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .panel-hd {
+    padding: 10px 12px 8px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center;
+    font: 700 10px/14px ui-monospace, Consolas, monospace; letter-spacing: .8px;
+  }
+  .panel-hd::before { content: ""; width: 6px; height: 6px; background: var(--lime); border: 1px solid var(--ink); margin-right: 6px; }
+  .panel-body { flex: 1; overflow-y: auto; padding: 6px 10px 10px; }
+  details { border-bottom: 1px solid rgba(11,12,10,.09); padding: 4px 0 6px; }
+  summary { cursor: pointer; font-size: 11px; font-weight: 800; color: var(--ink); padding: 4px 2px; list-style: none; }
+  summary::before { content: "▸ "; font-family: monospace; color: var(--sub); }
+  details[open] summary::before { content: "▾ "; }
+  .p-row { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
+  .p-label { flex: 1; font-size: 10.5px; color: var(--sub); font-weight: 600; line-height: 13px; min-width: 0; }
+  .p-step {
+    width: 22px; height: 22px; border: 1px solid var(--line); background: var(--paper); font: 700 12px/1 monospace;
+    cursor: pointer; border-radius: 1px; flex: none; padding: 0;
+  }
+  .p-step:hover { border-color: var(--ink); }
+  .p-input {
+    width: 74px; height: 23px; border: 1px solid rgba(11,12,10,.25); background: #fff; color: var(--ink);
+    font: 600 11px/1 ui-monospace, Consolas, monospace; padding: 0 5px; border-radius: 1px; text-align: right; flex: none;
+  }
+  .text-input {
+    width: 100%; border: 1px solid rgba(11,12,10,.25); background: #fff; color: var(--ink);
+    font: 500 10.5px/1.4 ui-monospace, Consolas, monospace; padding: 4px 6px; border-radius: 1px; user-select: text;
+  }
+  textarea.text-input { height: 70px; resize: vertical; margin-top: 5px; }
+
+  .btn-row { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+  .btn {
+    appearance: none; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+    font-size: 10.5px; font-weight: 700; padding: 6px 8px; border-radius: 1px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--ink); }
+  .btn.black { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+  /* 3D Stage — geom=1 style parallel Z lanes */
+  #stage { position: fixed; inset: 0; touch-action: none; cursor: grab; z-index: 5; overflow: hidden; perspective: 3400px; perspective-origin: 42% 42%; }
+  #stage.dragging { cursor: grabbing; }
+  #rig { position: absolute; left: 42%; top: 52%; width: 0; height: 0; transform-style: preserve-3d; }
+  .lane { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+
+  .card {
+    position: absolute; left: -93px; top: -120px; width: 186px; height: 240px;
+    transform-style: preserve-3d; will-change: transform;
+  }
+  .slab-body {
+    position: absolute; left: 0; top: 0; width: 100%; height: var(--card-h, 240px);
+    background: #D6D1C7; border: 1px solid rgba(11,12,10,.18); border-radius: 1px;
+    transform: translateZ(calc(var(--thick, 16px) * -1)); box-shadow: -10px 14px 22px rgba(35,28,16,.10);
+  }
+  .slab-right {
+    position: absolute; right: calc(var(--thick, 16px) * -1); top: 0; width: var(--thick, 16px); height: var(--card-h, 240px);
+    background: linear-gradient(180deg, #C9C3B8, #B2ACA0);
+    transform-origin: left center; transform: rotateY(90deg);
+    border: 1px solid rgba(11,12,10,.14);
+  }
+  .slab-top {
+    position: absolute; left: 0; top: calc(var(--thick, 16px) * -1); width: 100%; height: var(--thick, 16px);
+    background: #FFFFFF; transform-origin: center bottom; transform: rotateX(90deg);
+  }
+  .face {
+    position: absolute; left: 0; right: 0; top: 0; height: var(--card-h, 240px); padding: 12px 14px 10px;
+    background: linear-gradient(180deg, #F8F7F3, #EFEDE7);
+    border: 1px solid rgba(11,12,10,.20); border-radius: 1px; overflow: hidden; backface-visibility: hidden;
+  }
+  .pin { position: absolute; width: 3px; height: 3px; background: rgba(11,12,10,.5); }
+  .pin.tl { left: 6px; top: 6px; } .pin.tr { right: 6px; top: 6px; }
+  .no-row { display: flex; align-items: center; gap: 5px; font: 700 9px/12px ui-monospace, Consolas, monospace; color: var(--sub); position: relative; z-index: 2; }
+  .no-row i { width: 5px; height: 5px; background: var(--ink); }
+  .core-label { position: relative; z-index: 2; margin-top: 16px; font: 8px/11px ui-monospace, Consolas, monospace; color: var(--tertiary); letter-spacing: .5px; }
+  .core-line {
+    position: relative; z-index: 2; margin-top: 5px; font-size: 15px; line-height: 21px; font-weight: 800; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row-foot {
+    position: absolute; left: 14px; right: 14px; bottom: 10px; padding-top: 6px; border-top: 1px solid rgba(11,12,10,.14);
+    display: flex; justify-content: space-between; font: 9px/12px ui-monospace, Consolas, monospace; color: var(--tertiary); z-index: 2;
+  }
+  .row-foot b { background: var(--ink); color: var(--paper); padding: 1px 4px; font-size: 8px; }
+
+  .detail-block { position: relative; z-index: 3; margin-top: 8px; opacity: 0; background: rgba(248,247,243,.97); }
+  .detail-title { font-size: 16px; line-height: 20px; font-weight: 900; color: var(--ink); margin: 0 0 6px; }
+  .time-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--ink); color: var(--paper); font: 700 9.5px/13px ui-monospace, Consolas, monospace; padding: 3px 6px; border-radius: 1px; }
+  .time-chip i { width: 4px; height: 4px; background: var(--lime); }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tag { border: 1px solid rgba(11,12,10,.28); background: rgba(245,244,240,.95); color: var(--ink); font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 1px; }
+  .close-btn {
+    position: absolute; right: 8px; top: 8px; width: 23px; height: 23px; border: 1px solid var(--line);
+    background: var(--paper); font-size: 13px; line-height: 19px; text-align: center; cursor: pointer; z-index: 8; opacity: 0;
+  }
+
+  .flap {
+    position: absolute; left: 0; top: 240px; width: 100%; height: 158px;
+    padding: 11px 14px 10px; background: linear-gradient(180deg, #F4F2EE, #EBE8E2);
+    border: 1px solid rgba(11,12,10,.25); border-top: none; border-radius: 0 0 1px 1px;
+    transform-origin: 50% 0%; transform: rotateX(-88deg); backface-visibility: hidden;
+    box-shadow: 0 14px 24px rgba(35,28,16,.12); pointer-events: none; z-index: 4;
+  }
+  .flap .lbl { font: 700 8.5px/12px ui-monospace, Consolas, monospace; color: var(--tertiary); letter-spacing: .5px; margin-bottom: 5px; }
+  .flap .preview { font-size: 12px; line-height: 17.5px; color: #3B3D37; margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .flap .open-btn { margin-top: 8px; background: var(--ink); color: var(--paper); display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; padding: 5px 9px; border-radius: 1px; cursor: pointer; }
+  .flap .open-btn i { width: 4px; height: 4px; background: var(--lime); }
+
+  /* Decorative plates in parallel lanes — simple bars, non-clickable */
+  .aux-card .face { background: linear-gradient(180deg, #F3F1EC, #E7E4DD); }
+  .aux-bars { position: relative; margin-top: 20px; z-index: 1; }
+  .aux-bars div { height: 5px; background: rgba(11,12,10,.10); margin-bottom: 10px; }
+  .aux-bars div:nth-child(1) { width: 80%; } .aux-bars div:nth-child(2) { width: 56%; }
+
+  .bottom-bar {
+    position: fixed; left: 24px; right: 354px; bottom: 16px; z-index: 25;
+    background: rgba(245,244,240,.96); border: 1px solid var(--line); border-radius: 2px; padding: 10px 14px 9px;
+    box-shadow: 0 8px 24px rgba(30,24,14,.07);
+  }
+  .track-label { display: flex; justify-content: space-between; font: 700 10px/14px ui-monospace, Consolas, monospace; color: var(--sub); margin-bottom: 4px; }
+  #scrub { position: relative; height: 26px; cursor: pointer; touch-action: none; }
+  #scrub svg { width: 100%; height: 100%; overflow: visible; display: block; }
+  .telemetry { margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; font: 10px/14px ui-monospace, Consolas, monospace; color: var(--sub); flex-wrap: wrap; }
+  .telemetry b { color: var(--ink); }
+
+  #toast {
+    position: fixed; left: 44%; top: 56px; transform: translateX(-50%) translateY(-8px); z-index: 80;
+    background: var(--ink); color: var(--paper); font-size: 12px; font-weight: 600; padding: 9px 14px; border-radius: 2px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="brand">
+  <div class="l1">REFRACT LAB</div>
+  <div class="l2">SYNTHESIZE INFORMATION</div>
+  <div class="l3">ANALYSIS <b>OS</b></div>
+  <h1>立板轮播 · 手调参数台</h1>
+  <div class="sub">GEOM-1 BASE · VERTICAL UP PROTRUSION · UNBOUNDED INPUTS</div>
+</div>
+
+<div class="panel">
+  <div class="panel-hd"><span>全参数手调（范围不限）</span></div>
+  <div class="panel-body" id="paramBody">
+    <div class="btn-row" style="margin:2px 0 8px;">
+      <button class="btn" id="btnStepL">◀ 滑动</button>
+      <button class="btn" id="btnStepR">滑动 ▶</button>
+      <button class="btn black" id="btnExtract">抽出中心</button>
+      <button class="btn" id="btnCloseCard">收回</button>
+    </div>
+    <div id="groups"></div>
+    <details style="margin-top:6px;">
+      <summary>参数导入 / 导出 JSON（调好后发给我）</summary>
+      <div class="btn-row">
+        <button class="btn" id="btnExport">导出到文本框并复制</button>
+        <button class="btn" id="btnImport">从文本框导入</button>
+        <button class="btn" id="btnDefaults">恢复 geom=1 默认</button>
+      </div>
+      <textarea id="jsonBox" class="text-input" placeholder="点击「导出」生成当前全部参数 JSON；粘贴 JSON 后点「导入」即可恢复。"></textarea>
+    </details>
+  </div>
+</div>
+
+<div id="stage">
+  <div id="rig"></div>
+</div>
+
+<div class="bottom-bar">
+  <div class="track-label"><span id="trackTitle">CONTINUOUS ROW SLIDE · 整排连续滑动 · 竖直向上凸出</span><span id="posText">POS 7.20</span></div>
+  <div id="scrub">
+    <svg viewBox="0 0 1000 26" preserveAspectRatio="none">
+      <line x1="0" y1="16" x2="1000" y2="16" stroke="rgba(11,12,10,.3)" stroke-width="1" />
+      <g id="ticks"></g>
+      <rect id="scrubGlow" x="0" y="20" width="14" height="3" fill="#E47E19" />
+      <rect id="scrubHandle" x="0" y="8" width="8" height="16" fill="#0B0C0A" />
+    </svg>
+  </div>
+  <div class="telemetry">
+    <span>主行中心上凸 Y: <b id="telMainY">-0px</b></span>
+    <span>主行邻卡上凸 Y: <b id="telNeighborY">-0px</b></span>
+    <span>装饰行上凸 Y: <b id="telAuxY">-0px</b></span>
+    <span>主行焦点: <b id="telFocus">—</b></span>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  const NOTES = [
+    { title: "基础粒子构象研究报告", core: "构象色散线性关系成立", preview: "对 18 组晶体样本扫描后发现，短波色散斜率与晶格对称性呈稳定线性关系，可作为后续校准基准。", tags: ["结构", "晶格"], time: "2026.12.26 09:14" },
+    { title: "组分控制段实验记录", core: "第三组配比峰值最窄", preview: "第三组配比在 42% 浓度时衍射峰最窄，连续三次复测误差小于 0.3%，其余组仅作对照存档。", tags: ["实验", "配比"], time: "2026.12.26 10:05" },
+    { title: "内部数据库访问规程", core: "权限分级与抽档核验", preview: "内部数据库按业务等级划分保密边界，外部访问须通过双重权限核验并登记文件编号。", tags: ["规程", "权限"], time: "2026.12.25 18:42" },
+    { title: "晶格干涉与光学折射", core: "干涉条纹间距标定", preview: "调节波长与屏幕距离两组变量，建立条纹间距线性标定表用于日常快速校验。", tags: ["光学", "校准"], time: "2026.12.25 16:20" },
+    { title: "铑系材料折射率校准", core: "镀层厚度最佳区间", preview: "镀层超过 80nm 后折射率增幅趋缓，建议生产批次控制在 60–75nm 区间。", tags: ["材料", "镀层"], time: "2026.12.25 14:11" },
+    { title: "能量谱段边界测绘", core: "高能段截止频率边界", preview: "连续扫描高能段时记录到清晰截止边界，温漂补偿后边界位置保持稳定。", tags: ["谱段", "测绘"], time: "2026.12.24 21:30" },
+    { title: "晶格缺陷与结构重排", core: "局部相变临界阈值", preview: "缺陷密度超过临界值后局部晶格在低温下发生可逆重排，阈值随温度降低而升高。", tags: ["晶格", "相变"], time: "2026.12.24 17:08" },
+    { title: "折射率色散实验记录", core: "柯西系数最小二乘拟合", preview: "使用三种标准波长拟合柯西色散系数，残差处于正常区间，可直接用于初算。", tags: ["色散", "拟合"], time: "2026.12.24 11:55" },
+    { title: "结构相变观察日志", core: "214K 晶格取向突变", preview: "在 214K 附近观察到明显取向重排，相变持续约 40 秒并伴随轻微放热。", tags: ["相变", "低温"], time: "2026.12.23 23:12" },
+    { title: "粒子阵列光程标定", core: "阵列间距光程对照表", preview: "完成 24 组间距光程差测量并生成对照表，可直接作为干涉实验输入参数。", tags: ["阵列", "标定"], time: "2026.12.23 15:44" },
+    { title: "衍射边界条件测绘", core: "狭缝与衍射角关系", preview: "狭缝宽度减半时中央明纹宽度翻倍，与理论偏差在 2% 以内，准直状态良好。", tags: ["衍射", "狭缝"], time: "2026.12.22 19:26" },
+    { title: "终端访问权限核验", core: "外部终端白名单策略", preview: "外部终端须登记硬件指纹并绑定科室，临时凭证有效期不超过 24 小时。", tags: ["安全", "白名单"], time: "2026.12.22 10:30" },
+    { title: "介质耐久性抽检", core: "温湿循环变形率合格", preview: "30 次温湿循环后玻璃基材变形率仍低于 0.05%，满足长期保存要求。", tags: ["介质", "抽检"], time: "2026.12.21 16:02" },
+    { title: "频谱信号降噪参数", core: "六层小波降噪最优", preview: "对比五层与六层分解，六层在保留细节信号的同时信噪比提升最明显。", tags: ["信号", "降噪"], time: "2026.12.21 11:48" },
+    { title: "光源稳定性监测", core: "120 小时光强漂移曲线", preview: "120 小时监测显示周期波动，反馈补偿后振幅缩小至原来的三分之一。", tags: ["光源", "监测"], time: "2026.12.20 09:15" },
+    { title: "棱镜装配误差复盘", core: "胶合偏差末端补偿", preview: "胶合引入的微小角度偏差可通过末端微调镜补偿，无需重新加工底座。", tags: ["装配", "误差"], time: "2026.12.19 17:36" },
+  ];
+  const N = NOTES.length;
+
+  // geom=1 baseline lane Z list; index mainLaneIndex is the real-note row, all others decorative.
+  const DEFAULTS = {
+    perspective: 3400, perspOriginX: 4, perspOriginY: 0,
+    pitch: -15, yaw: -56, roll: -3,
+    rigX: 43, rigY: 61, rigScale: 1,
+    cardW: 221, cardH: 158, cardThick: 16,
+    cardYaw: 90, cardPitch: 0, cardRoll: 0,
+    spacing: 96, fanPerSlot: 0, baseRowZ: 0,
+    laneGapZ: 250, mainLaneIndex: 3, auxVisible: 1, auxOpacity: 1,
+    protrudeUpY: 135,
+    protrudeZ: 0,
+    bellSigma: 0.85,
+    curveBaseZ: 0,
+    protrudeScale: 0.05,
+    titleGain: 1.55, titleBias: -0.08,
+    auxProtrudeRatio: 0.22,
+    selectLiftY: -401,
+    selectZ: 0,
+    selectScale: 1.28,
+    selectCardDeltaH: 0,
+    selectYaw: 50,
+    selectExtraZOnly: 0,
+    slideDuration: 440,
+    liftDuration: 620, unfoldDuration: 540, unfoldDelay: 170,
+    flapHeight: 158, flapClosedAngle: -90,
+    friction: 4.3,
+  };
+
+  const GROUPS = [
+    { title: "镜头与相机架（geom=1）", open: true, keys: [
+      ["perspective", "长焦焦距 perspective (px)", 50],
+      ["perspOriginX", "透视原点 X (%)", 1], ["perspOriginY", "透视原点 Y (%)", 1],
+      ["pitch", "镜头俯仰 pitch (°)", 1], ["yaw", "镜头偏航 yaw (°)", 1], ["roll", "镜头横滚 roll (°)", 1],
+      ["rigX", "支点位置 X (%)", 0.5], ["rigY", "支点位置 Y (%)", 0.5], ["rigScale", "镜头整体缩放", 0.02],
+    ]},
+    { title: "竖向滑动凸出与标题显现", open: true, keys: [
+      ["protrudeUpY", "中心最大向上凸出 (px)", 5],
+      ["protrudeZ", "中心额外前后凸出 Z (px)", 5],
+      ["bellSigma", "凸出分布宽度 sigma", 0.05],
+      ["protrudeScale", "凸出缩放加成", 0.01],
+      ["titleGain", "标题显现增益", 0.05], ["titleBias", "标题显现偏移", 0.05],
+      ["auxProtrudeRatio", "装饰行凸出比例", 0.02],
+      ["fanPerSlot", "随槽位角度渐变 (°/格)", 0.5],
+      ["baseRowZ", "行基础前后 Z 偏移 (px)", 5],
+      ["curveBaseZ", "离中心深度衰减系数", 1],
+    ]},
+    { title: "立板尺寸、朝向与间距", open: false, keys: [
+      ["cardW", "卡片宽 (px)", 2], ["cardH", "卡片高 (px)", 2], ["cardThick", "卡片厚度 (px)", 1],
+      ["cardYaw", "立板朝向 cardYaw (°)", 1], ["cardPitch", "立板俯仰 cardPitch (°)", 1], ["cardRoll", "立板横滚 cardRoll (°)", 1],
+      ["spacing", "行内间距 spacing (px)", 2],
+    ]},
+    { title: "平行槽道布局（geom=1 Z 平行行）", open: false, keys: [
+      ["laneGapZ", "相邻槽道 Z 间距 (px)", 10],
+      ["mainLaneIndex", "主行所在槽道序号(0起)", 1],
+      ["auxVisible", "显示装饰行(1开0关)", 1],
+      ["auxOpacity", "装饰行不透明度(0~1)", 0.05],
+    ]},
+    { title: "点击选中：垂直抽出与展开", open: true, keys: [
+      ["selectLiftY", "选中垂直位移 Y (px, 负=向上)", 5],
+      ["selectZ", "选中前后 Z 位置 (px)", 10], ["selectScale", "选中缩放倍数", 0.02],
+      ["selectCardDeltaH", "选中上半卡高度变化 (px)", 2],
+      ["selectYaw", "选中立板朝向角 (°)", 1],
+      ["slideDuration", "归中滑动时长 (ms)", 20],
+      ["liftDuration", "抽出时长 (ms)", 20], ["unfoldDuration", "展开时长 (ms)", 20], ["unfoldDelay", "展开延迟 (ms)", 20],
+      ["flapHeight", "预览页高度 (px)", 4], ["flapClosedAngle", "折页收起角度 (°)", 2],
+    ]},
+    { title: "滑动惯性", open: false, keys: [["friction", "惯性摩擦阻尼系数", 0.2]] },
+  ];
+
+  const state = Object.assign({}, DEFAULTS, {
+    position: 7.2, velocity: 0, selectedIndex: -1, isOpen: false,
+    liftT: 0, unfoldT: 0, propTweens: {}, posAnim: null, dragging: false, idleClock: 0, lastTime: performance.now(),
+  });
+
+  const $ = id => document.getElementById(id);
+  const rig = $("rig"), stage = $("stage");
+  const laneEls = [];
+  let mainCards = [];
+  let mainLaneOrdinal = 0;
+
+  // Build 5 parallel lanes around geom=1 center (lane indices 0..4, mainLaneIndex selects which is main).
+  // Rebuild when mainLaneIndex changes so main row mapping is exact.
+  function buildLanes() {
+    rig.innerHTML = ""; laneEls.length = 0; mainCards = [];
+    const mainIdx = Math.max(0, Math.round(state.mainLaneIndex));
+    for (let li = 0; li < 5; li++) {
+      const isMain = li === mainIdx;
+      const lane = elDiv("lane", rig);
+      const laneObj = { el: lane, isMain, offsetIndex: li - mainIdx, items: [] };
+      if (isMain) {
+        NOTES.forEach((n, i) => {
+          const c = elDiv("card", lane); c.dataset.index = i;
+          elDiv("slab-body", c); elDiv("slab-right", c); elDiv("slab-top", c);
+          const face = elDiv("face", c);
+          face.innerHTML = `<span class="pin tl"></span><span class="pin tr"></span>
+            <div class="no-row"><i></i><span>NO.${String(i + 1).padStart(3, "0")}</span></div>
+            <div class="row-view"><div class="core-label">CORE · 核心内容</div><div class="core-line">${n.core}</div></div>
+            <div class="detail-block">
+              <h3 class="detail-title">${n.title}</h3>
+              <div class="time-chip"><i></i><span>${n.time}</span></div>
+              <div class="tags">${n.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>
+            </div>
+            <div class="row-foot"><span>X-${String(i + 1).padStart(3, "0")}</span><b>档案</b></div>
+            <div class="close-btn">×</div>`;
+          const flap = elDiv("flap", c);
+          flap.innerHTML = `<div class="lbl">CONTENT PREVIEW · 部分内容预览</div>
+            <p class="preview">${n.preview}</p><div class="open-btn"><i></i><span>打开笔记 →</span></div>`;
+          laneObj.items.push({
+            root: c, face, rowView: face.querySelector(".row-view"), detail: face.querySelector(".detail-block"),
+            flap, closeBtn: face.querySelector(".close-btn"), foot: face.querySelector(".row-foot"), title: n.title,
+          });
+        });
+        mainCards = laneObj.items;
+        laneObj.rootCount = N;
+      } else {
+        for (let i = 0; i < N; i++) {
+          const c = elDiv("card aux-card", lane); c.style.pointerEvents = "none";
+          elDiv("slab-body", c); elDiv("slab-right", c); elDiv("slab-top", c);
+          const face = elDiv("face", c);
+          face.innerHTML = `<div class="no-row"><i></i><span>DECOR</span></div><div class="aux-bars"><div></div><div></div><div></div></div>`;
+          laneObj.items.push({ root: c, face });
+        }
+      }
+      laneEls.push(laneObj);
+    }
+  }
+
+  function elDiv(cls, parent) { const e = document.createElement("div"); e.className = cls; parent.appendChild(e); return e; }
+  buildLanes();
+
+  for (let i = 0; i <= 32; i++) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", i / 32 * 1000); line.setAttribute("x2", i / 32 * 1000);
+    line.setAttribute("y1", i % 4 === 0 ? 6 : 10); line.setAttribute("y2", 20);
+    line.setAttribute("stroke", "rgba(11,12,10,.3)"); line.setAttribute("stroke-width", "1");
+    $("ticks").appendChild(line);
+  }
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  function bell(d) {
+    const s = Math.abs(state.bellSigma) < 0.01 ? 0.01 : state.bellSigma;
+    return Math.exp(-(d * d) / (2 * s * s));
+  }
+
+  function animatePositionTo(target, duration) {
+    const to = clamp(target, 0, N - 1);
+    if (duration <= 0) { state.position = to; state.posAnim = null; state.velocity = 0; return; }
+    state.posAnim = { from: state.position, to, start: performance.now(), duration };
+    state.velocity = 0;
+  }
+  function tweenProp(name, to, durationMs, delayMs = 0) {
+    if (durationMs <= 0) { state[name] = to; delete state.propTweens[name]; return; }
+    state.propTweens[name] = { from: state[name], to, start: performance.now() + delayMs, duration: durationMs };
+  }
+
+  function selectCard(i, instant = false) {
+    if (i < 0 || i >= N) return;
+    state.selectedIndex = i; state.isOpen = true;
+    if (instant) {
+      state.position = i; state.posAnim = null; state.velocity = 0;
+      state.liftT = 1; state.unfoldT = 1; state.propTweens = {}; return;
+    }
+    animatePositionTo(i, state.slideDuration);
+    tweenProp("liftT", 1, state.liftDuration, 0);
+    tweenProp("unfoldT", 1, state.unfoldDuration, state.unfoldDelay);
+  }
+  function deselect(instant = false) {
+    if (state.selectedIndex < 0) return;
+    state.isOpen = false;
+    if (instant) {
+      state.liftT = 0; state.unfoldT = 0; state.propTweens = {}; state.selectedIndex = -1; return;
+    }
+    tweenProp("unfoldT", 0, Math.min(200, state.unfoldDuration), 0);
+    tweenProp("liftT", 0, state.liftDuration * 0.72, Math.min(110, state.unfoldDuration * 0.4));
+  }
+
+  function applyStylesFromParams() {
+    stage.style.perspective = state.perspective + "px";
+    stage.style.perspectiveOrigin = `${state.perspOriginX}% ${state.perspOriginY}%`;
+    rig.style.left = state.rigX + "%";
+    rig.style.top = state.rigY + "%";
+    rig.style.transform = `rotateX(${state.pitch}deg) rotateY(${state.yaw}deg) rotateZ(${state.roll}deg) scale3d(${state.rigScale},${state.rigScale},${state.rigScale})`;
+    document.documentElement.style.setProperty("--thick", state.cardThick + "px");
+  }
+
+  function render(now) {
+    applyStylesFromParams();
+
+    if (state.posAnim && !state.dragging) {
+      const p = clamp((now - state.posAnim.start) / state.posAnim.duration, 0, 1);
+      state.position = state.posAnim.from + (state.posAnim.to - state.posAnim.from) * easeOutCubic(p);
+      if (p >= 1) state.posAnim = null;
+    }
+    for (const key of Object.keys(state.propTweens)) {
+      const tw = state.propTweens[key];
+      const p = clamp((now - tw.start) / tw.duration, 0, 1);
+      if (now >= tw.start) state[key] = tw.from + (tw.to - tw.from) * easeOutCubic(p);
+      if (p >= 1) delete state.propTweens[key];
+    }
+    if (!state.isOpen && !state.propTweens.liftT && !state.propTweens.unfoldT) {
+      state.selectedIndex = -1; state.liftT = 0; state.unfoldT = 0;
+    }
+
+    laneEls.forEach(lo => {
+      lo.el.style.display = (!lo.isMain && !state.auxVisible) ? "none" : "block";
+      // geom=1 parallel Z lanes; all lanes share exact same X translation (synchronous slide).
+      lo.el.style.transform = `translate3d(${(-state.position * state.spacing).toFixed(2)}px, 0px, ${(lo.offsetIndex * state.laneGapZ).toFixed(2)}px)`;
+      lo.el.style.opacity = lo.isMain ? "1" : String(state.auxOpacity);
+
+      lo.items.forEach((card, i) => {
+        const d = i - state.position;
+        const w = bell(d);
+
+        if (!lo.isMain) {
+          // Decorative parallel lanes: smaller upward protrusion only, in sync, non-interactive.
+          const auxY = -(w * state.protrudeUpY) * state.auxProtrudeRatio;
+          const auxZ = state.baseRowZ + (w * state.protrudeZ) * state.auxProtrudeRatio;
+          card.root.style.width = state.cardW + "px";
+          card.root.style.left = (-state.cardW / 2) + "px";
+          card.root.style.height = state.cardH + "px";
+          card.root.style.top = (-state.cardH / 2) + "px";
+          card.root.style.setProperty("--card-h", state.cardH + "px");
+          card.root.style.transform = `translate3d(${(i * state.spacing).toFixed(2)}px, ${auxY.toFixed(2)}px, ${auxZ.toFixed(2)}px) rotateY(${state.cardYaw}deg) rotateX(${state.cardPitch}deg) rotateZ(${state.cardRoll}deg)`;
+          card.root.style.zIndex = String(Math.round(100 + auxY * 0.1));
+          return;
+        }
+
+        // MAIN LANE — Rule 2: vertical upward protrusion (translateY negative), max at exact screen center.
+        const wUp = w * state.protrudeUpY;
+        let x = i * state.spacing;
+        let y = -wUp; // pure vertical upward protrusion!
+        let z = state.baseRowZ - Math.abs(d) * state.curveBaseZ + w * state.protrudeZ;
+        let cyaw = state.cardYaw + d * state.fanPerSlot;
+        let scale = 1 + w * state.protrudeScale;
+
+        const isSelCard = state.selectedIndex === i;
+        const sT = isSelCard ? state.liftT : 0;
+        if (sT > 0.001) {
+          // Rule 3: selected card lifts further along vertical axis and unfolds.
+          y = y * (1 - sT) + state.selectLiftY * sT;
+          x = x * (1 - sT) + i * state.spacing * sT;
+          z = z + (state.selectZ - z) * sT + state.selectExtraZOnly * sT;
+          cyaw = cyaw + (state.selectYaw - cyaw) * sT;
+          scale = scale + (state.selectScale - scale) * sT;
+        }
+
+        card.root.style.width = state.cardW + "px";
+        card.root.style.left = (-state.cardW / 2) + "px";
+        card.root.style.height = state.cardH + "px";
+        card.root.style.top = (-state.cardH / 2) + "px";
+        card.root.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) rotateY(${cyaw.toFixed(2)}deg) rotateX(${state.cardPitch}deg) rotateZ(${state.cardRoll}deg) scale(${scale.toFixed(4)})`;
+        card.root.style.zIndex = String(Math.round(1000 + wUp * 2 + (isSelCard ? 800 * sT : 0)));
+
+        const coreAlpha = isSelCard ? clamp(1 - sT * 2.6, 0, 1) : clamp(w * state.titleGain + state.titleBias, 0, 1);
+        card.rowView.style.opacity = coreAlpha.toFixed(3);
+        card.rowView.style.display = isSelCard && sT > 0.5 ? "none" : "block";
+
+        const detailAlpha = isSelCard ? clamp((sT - 0.2) / 0.55, 0, 1) : 0;
+        card.detail.style.opacity = detailAlpha.toFixed(3);
+        card.detail.style.display = isSelCard ? "block" : "none";
+        card.foot.style.opacity = isSelCard && sT > 0.35 ? "0" : "1";
+        card.closeBtn.style.opacity = isSelCard && sT > 0.6 ? "1" : "0";
+        card.closeBtn.style.pointerEvents = isSelCard && sT > 0.6 ? "auto" : "none";
+
+        const faceH = state.cardH + state.selectCardDeltaH * sT;
+        card.face.style.height = faceH.toFixed(1) + "px";
+        card.root.style.setProperty("--card-h", faceH.toFixed(1) + "px");
+        card.flap.style.top = faceH.toFixed(1) + "px";
+        card.flap.style.height = state.flapHeight + "px";
+        const flapAngle = state.flapClosedAngle * (1 - (isSelCard ? state.unfoldT : 0));
+        card.flap.style.transform = `rotateX(${flapAngle.toFixed(2)}deg)`;
+        card.flap.style.opacity = isSelCard && state.unfoldT > 0.06 ? "1" : "0";
+        card.flap.style.pointerEvents = isSelCard && state.unfoldT > 0.8 ? "auto" : "none";
+      });
+    });
+
+    const centerIdx = clamp(Math.round(state.position), 0, N - 1);
+    const mainCenterY = -(bell(centerIdx - state.position) * state.protrudeUpY);
+    const nbIdx = centerIdx + 1 < N ? centerIdx + 1 : centerIdx - 1;
+    const nbY = -(bell(nbIdx - state.position) * state.protrudeUpY);
+    const auxY = mainCenterY * state.auxProtrudeRatio;
+    $("telMainY").textContent = `${mainCenterY.toFixed(1)}px`;
+    $("telNeighborY").textContent = `${nbY.toFixed(1)}px`;
+    $("telAuxY").textContent = `${auxY.toFixed(1)}px`;
+    $("telFocus").textContent = `#${centerIdx + 1}`;
+
+    const openState = state.isOpen && state.selectedIndex >= 0;
+    $("trackTitle").textContent = openState
+      ? `已抽出 · FILE NUMBER: X-${String(state.selectedIndex + 1).padStart(3, "0")}`
+      : "CONTINUOUS ROW SLIDE · 整排连续滑动 · 竖直向上凸出";
+    const maxP = N - 1;
+    const frac = clamp(state.position / maxP, 0, 1);
+    $("posText").textContent = `POS ${state.position.toFixed(2)}`;
+    $("scrubHandle").setAttribute("x", (frac * 996).toFixed(1));
+    $("scrubGlow").setAttribute("x", (frac * 996 - 3).toFixed(1));
+  }
+
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - state.lastTime) / 1000));
+    state.lastTime = now; state.idleClock += dt;
+    if (!state.dragging && !state.posAnim && Math.abs(state.velocity) > 0.015) {
+      state.position += state.velocity * dt;
+      state.velocity *= Math.exp(-Math.max(0.1, state.friction) * dt);
+      if (state.position < 0) { state.position *= 0.5; state.velocity *= 0.35; }
+      if (state.position > N - 1) { state.position = (N - 1) + (state.position - (N - 1)) * 0.5; state.velocity *= 0.35; }
+      if (state.isOpen && Math.abs(state.position - state.selectedIndex) > 1.1) deselect();
+    } else if (!state.dragging) {
+      if (state.position < 0) state.position *= Math.exp(-14 * dt);
+      if (state.position > N - 1) state.position = (N - 1) + (state.position - (N - 1)) * Math.exp(-14 * dt);
+      if (Math.abs(state.position) < 0.002) state.position = 0;
+      if (Math.abs(state.position - (N - 1)) < 0.002) state.position = N - 1;
+      state.velocity = 0;
+    }
+    render(now);
+    requestAnimationFrame(tick);
+  }
+
+  // Parameter panel builder — all number inputs have NO min/max bounds; +/- buttons step freely.
+  const inputRefs = {};
+  GROUPS.forEach(g => {
+    const det = document.createElement("details");
+    if (g.open) det.open = true;
+    const sum = document.createElement("summary"); sum.textContent = g.title; det.appendChild(sum);
+    g.keys.forEach(([key, label, step]) => {
+      const row = document.createElement("div"); row.className = "p-row";
+      const lbl = document.createElement("div"); lbl.className = "p-label"; lbl.textContent = label;
+      const minus = document.createElement("button"); minus.className = "p-step"; minus.textContent = "−";
+      const input = document.createElement("input"); input.type = "number"; input.step = "any"; input.className = "p-input";
+      input.value = state[key];
+      const plus = document.createElement("button"); plus.className = "p-step"; plus.textContent = "+";
+      const applyVal = v => {
+        if (!Number.isFinite(v)) return;
+        state[key] = v;
+        input.value = v;
+        if (key === "mainLaneIndex") buildLanes();
+      };
+      input.addEventListener("input", () => { const v = parseFloat(input.value); if (Number.isFinite(v)) applyVal(v); });
+      minus.addEventListener("click", () => applyVal((Number(state[key]) || 0) - step));
+      plus.addEventListener("click", () => applyVal((Number(state[key]) || 0) + step));
+      row.append(lbl, minus, input, plus);
+      det.appendChild(row);
+      inputRefs[key] = input;
+    });
+    $("groups").appendChild(det);
+  });
+
+  function syncInputs() { Object.keys(inputRefs).forEach(k => { inputRefs[k].value = state[k]; }); }
+
+  $("btnDefaults").addEventListener("click", () => {
+    Object.assign(state, DEFAULTS);
+    state.position = 7.2; state.velocity = 0; state.posAnim = null; deselect(true);
+    buildLanes(); syncInputs();
+    showToast("已恢复 geom=1 默认参数（竖直向上凸出版）");
+  });
+  $("btnExport").addEventListener("click", async () => {
+    const out = {};
+    Object.keys(DEFAULTS).forEach(k => { out[k] = state[k]; });
+    const txt = JSON.stringify(out, null, 2);
+    $("jsonBox").value = txt;
+    try { await navigator.clipboard.writeText(txt); showToast("已导出并复制 JSON，可直接粘贴发给我"); }
+    catch (_) { showToast("已生成 JSON，请全选文本框复制"); }
+  });
+  $("btnImport").addEventListener("click", () => {
+    try {
+      const obj = JSON.parse($("jsonBox").value);
+      let rebuilt = false;
+      Object.keys(DEFAULTS).forEach(k => {
+        if (obj[k] !== undefined && Number.isFinite(Number(obj[k]))) {
+          state[k] = Number(obj[k]);
+          if (k === "mainLaneIndex") rebuilt = true;
+        }
+      });
+      if (rebuilt) buildLanes();
+      syncInputs();
+      showToast("参数导入成功");
+    } catch (err) { showToast("JSON 解析失败，请检查格式"); }
+  });
+
+  // Stage interactions
+  let pDown = false, startX = 0, startY = 0, startPos = 0, lastT = 0, moved = false, downCard = -1, lastPointerHandled = 0;
+  stage.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    if (e.target.closest(".close-btn") || e.target.closest(".open-btn")) return;
+    pDown = true; moved = false;
+    startX = e.clientX; startY = e.clientY; startPos = state.position; lastT = performance.now();
+    state.velocity = 0; state.posAnim = null; downCard = -1;
+    const c = e.target.closest(".card");
+    if (c && c.dataset.index !== undefined) downCard = parseInt(c.dataset.index, 10);
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", e => {
+    if (!pDown) return;
+    const dxT = e.clientX - startX, dyT = e.clientY - startY;
+    if (!moved && Math.hypot(dxT, dyT) > 6) {
+      moved = true; state.dragging = true; stage.classList.add("dragging");
+      if (state.isOpen) deselect();
+    }
+    if (state.dragging) {
+      const now = performance.now();
+      const dt = Math.max(0.008, (now - lastT) / 1000);
+      const sp = Math.abs(state.spacing) < 1 ? 1 : state.spacing;
+      const next = startPos - dxT / sp;
+      const cl = next < 0 ? next * 0.3 : (next > N - 1 ? (N - 1) + (next - (N - 1)) * 0.3 : next);
+      state.velocity = clamp((cl - state.position) / dt, -40, 40);
+      state.position = cl; lastT = now;
+    }
+  });
+  stage.addEventListener("pointerup", e => {
+    if (!pDown) return;
+    pDown = false; const wasDrag = state.dragging;
+    state.dragging = false; stage.classList.remove("dragging");
+    lastPointerHandled = performance.now();
+    try { stage.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (wasDrag) return;
+    if (e.target.closest(".close-btn")) { deselect(); return; }
+    if (e.target.closest(".open-btn")) { if (state.selectedIndex >= 0) showToast(`打开笔记：${NOTES[state.selectedIndex].title}`); return; }
+    if (downCard >= 0) {
+      if (state.selectedIndex === downCard && state.isOpen && state.liftT > 0.6) showToast(`打开笔记：${NOTES[state.selectedIndex].title}`);
+      else selectCard(downCard);
+    } else if (state.isOpen) deselect();
+    downCard = -1;
+  });
+  stage.addEventListener("pointercancel", () => { pDown = false; state.dragging = false; state.velocity = 0; stage.classList.remove("dragging"); });
+
+  stage.addEventListener("click", e => {
+    if (performance.now() - lastPointerHandled < 350) return;
+    if (e.target.closest(".close-btn")) { deselect(); return; }
+    if (e.target.closest(".open-btn")) { if (state.selectedIndex >= 0) showToast(`打开笔记：${NOTES[state.selectedIndex].title}`); return; }
+    const c = e.target.closest(".card");
+    if (c && c.dataset.index !== undefined) {
+      const idx = parseInt(c.dataset.index, 10);
+      if (state.selectedIndex === idx && state.isOpen && state.liftT > 0.6) showToast(`打开笔记：${NOTES[idx].title}`);
+      else selectCard(idx);
+    }
+  });
+
+  stage.addEventListener("wheel", e => {
+    e.preventDefault();
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    state.velocity = clamp(state.velocity + d * 0.016, -30, 30);
+    if (state.isOpen) deselect();
+  }, { passive: false });
+
+  const scrub = $("scrub");
+  let scrubbing = false;
+  function scrubTo(e) {
+    const r = scrub.getBoundingClientRect();
+    state.position = clamp((e.clientX - r.left) / r.width, 0, 1) * (N - 1);
+    state.posAnim = null; state.velocity = 0;
+    if (state.isOpen) deselect();
+  }
+  scrub.addEventListener("pointerdown", e => { scrubbing = true; scrub.setPointerCapture(e.pointerId); scrubTo(e); });
+  scrub.addEventListener("pointermove", e => { if (scrubbing) scrubTo(e); });
+  scrub.addEventListener("pointerup", e => { scrubbing = false; try { scrub.releasePointerCapture(e.pointerId); } catch (_) {} });
+
+  $("btnStepL").addEventListener("click", () => { if (state.isOpen) deselect(); state.velocity = -4.8; });
+  $("btnStepR").addEventListener("click", () => { if (state.isOpen) deselect(); state.velocity = 4.8; });
+  $("btnExtract").addEventListener("click", () => { selectCard(Math.round(state.position)); });
+  $("btnCloseCard").addEventListener("click", () => { deselect(); });
+
+  window.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === "Escape") deselect();
+    if (e.key === "ArrowLeft") state.velocity = -4.5;
+    if (e.key === "ArrowRight") state.velocity = 4.5;
+  });
+
+  let toastTimer = 0;
+  function showToast(text) {
+    const t = $("toast"); t.textContent = text; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  window.__archivePrototype = { state, DEFAULTS, selectCard, deselect };
+  render(performance.now());
+  requestAnimationFrame(t => { state.lastTime = t; tick(t); });
+})();
+</script>
+</body>
+</html>
