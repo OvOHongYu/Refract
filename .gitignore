@@ -12,6 +12,7 @@ build/
 local.properties
 *.apk
 *.aab
+*.mp4
 
 # Local tooling / signing secrets (never commit)
 .trae/

@@ -34,6 +34,7 @@ data class SearchResult(
 data class UserPreferences(
     val themePack: String = "MIST",
     val reduceMotion: Boolean = false,
+    val transitionEnabled: Boolean = true,
     val haptics: Boolean = true,
     val seedDemoDone: Boolean = false,
     val aiConsent: Boolean = false,
@@ -43,7 +44,7 @@ data class UserPreferences(
     val asrModel: String = "whisper-1",
     val asrLanguage: String = "auto",
     val asrMaxBytes: Long = 20L * 1024L * 1024L,
-    val bubbleEnabled: Boolean = false,
+    val bubbleEnabled: Boolean = true,
     val bubbleSuppressDuringFocus: Boolean = true,
     val bubbleSide: Int = 1,
     val bubbleYFraction: Float = 0.56f,

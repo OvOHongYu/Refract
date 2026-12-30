@@ -3,7 +3,9 @@ package com.refract.study.feature.views.outline
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.refract.study.core.model.Folder
 import com.refract.study.core.model.FolderNode
 import com.refract.study.core.model.NoteSummary
+import com.refract.study.feature.views.SelectionMark
 import com.refract.study.core.model.buildTree
 import com.refract.study.designsystem.component.GlassPanel
 import com.refract.study.designsystem.component.LabCrosshair
@@ -85,6 +88,10 @@ fun OutlinePane(
     expandedWidth: Boolean = true,
     onOpenNote: (Long, String?) -> Unit,
     modifier: Modifier = Modifier,
+    selectedIds: Set<Long> = emptySet(),
+    selectionMode: Boolean = false,
+    onToggleSelect: ((Long) -> Unit)? = null,
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     val motion = Refract.motionEnabled
@@ -179,6 +186,10 @@ fun OutlinePane(
                                     collapsed = if (key in collapsed) collapsed - key else collapsed + key
                                 },
                                 onOpenNote = onOpenNote,
+                                selected = row.noteId in selectedIds,
+                                selectionMode = selectionMode,
+                                onToggleSelect = onToggleSelect,
+                                onEnterSelection = onEnterSelection,
                             )
                         }
                     }
@@ -189,11 +200,16 @@ fun OutlinePane(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun OutlineRowView(
     row: OutlineRow,
     index: Int,
     onToggle: (String) -> Unit,
     onOpenNote: (Long, String?) -> Unit,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onToggleSelect: ((Long) -> Unit)? = null,
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     val motion = Refract.motionEnabled
@@ -295,16 +311,24 @@ private fun OutlineRowView(
             modifier = rowModifier
                 .padding(horizontal = 8.dp, vertical = 1.dp)
                 .clip(shape)
-                .background(c.glassFillStrong)
-                .border(1.dp, c.glassStroke, shape)
-                .clickable(
+                .background(if (selected) c.acid.copy(alpha = 0.14f) else c.glassFillStrong)
+                .border(if (selected) 1.5.dp else 1.dp, if (selected) c.amber else c.glassStroke, shape)
+                .combinedClickable(
                     interactionSource = interaction,
                     indication = null,
-                    onClick = { onOpenNote(row.noteId, null) },
+                    onClick = {
+                        if (selectionMode && onToggleSelect != null) onToggleSelect.invoke(row.noteId)
+                        else onOpenNote(row.noteId, null)
+                    },
+                    onLongClick = { onEnterSelection?.invoke(row.noteId) },
                 )
                 .padding(start = startPadding, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selectionMode) {
+                SelectionMark(selected = selected)
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 Modifier.width(2.dp).height(20.dp).background(c.inkPrimary.copy(alpha = 0.28f)),
             )

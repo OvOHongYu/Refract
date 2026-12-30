@@ -1,12 +1,15 @@
 package com.refract.study.feature.views.tags
 
+import com.refract.study.feature.views.SelectionMark
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,6 +90,10 @@ fun TagWallPane(
     expanded: Boolean,
     onOpenNote: (Long, String?) -> Unit,
     modifier: Modifier = Modifier,
+    selectedIds: Set<Long> = emptySet(),
+    selectionMode: Boolean = false,
+    onToggleSelect: ((Long) -> Unit)? = null,
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     val context = LocalContext.current
@@ -142,6 +149,10 @@ fun TagWallPane(
                                         onOpenNote = onOpenNote,
                                         onDelete = { tagToDelete = selectedTag },
                                         onClose = { selectedTagId = null },
+                                        selectedIds = selectedIds,
+                                        selectionMode = selectionMode,
+                                        onToggleSelect = onToggleSelect,
+                                        onEnterSelection = onEnterSelection,
                                     )
                                 }
                             }
@@ -181,6 +192,10 @@ fun TagWallPane(
                                 onOpenNote = onOpenNote,
                                 onDelete = { tagToDelete = selectedTag },
                                 onClose = { selectedTagId = null },
+                                selectedIds = selectedIds,
+                                selectionMode = selectionMode,
+                                onToggleSelect = onToggleSelect,
+                                onEnterSelection = onEnterSelection,
                             )
                         }
                     }
@@ -426,6 +441,10 @@ private fun TagDetailContent(
     onOpenNote: (Long, String?) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
+    selectedIds: Set<Long> = emptySet(),
+    selectionMode: Boolean = false,
+    onToggleSelect: ((Long) -> Unit)? = null,
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -465,14 +484,15 @@ private fun TagDetailContent(
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             notes.forEachIndexed { index, note ->
-                TagNoteRow(index = index, note = note, onClick = { onOpenNote(note.id, null) })
+                TagNoteRow(index = index, note = note, selected = note.id in selectedIds, selectionMode = selectionMode, onClick = { onOpenNote(note.id, null) }, onToggleSelect = { onToggleSelect?.invoke(note.id) }, onLongClick = { onEnterSelection?.invoke(note.id) })
             }
         }
     }
 }
 
 @Composable
-private fun TagNoteRow(index: Int, note: NoteSummary, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun TagNoteRow(index: Int, note: NoteSummary, selected: Boolean = false, selectionMode: Boolean = false, onClick: () -> Unit, onToggleSelect: () -> Unit = {}, onLongClick: (() -> Unit)? = null) {
     val c = Refract.colors
     val motion = Refract.motionEnabled
     val entrance = remember(note.id) { Animatable(if (motion) 0f else 1f) }
@@ -504,16 +524,21 @@ private fun TagNoteRow(index: Int, note: NoteSummary, onClick: () -> Unit) {
                 scaleY = scale
             }
             .clip(shape)
-            .background(c.glassFillStrong)
-            .border(1.dp, c.glassStroke, shape)
-            .clickable(
+            .background(if (selected) c.acid.copy(alpha = 0.12f) else c.glassFillStrong)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) c.amber else c.glassStroke, shape)
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = { if (selectionMode) onToggleSelect() else onClick() },
+                onLongClick = onLongClick,
             )
             .padding(horizontal = 13.dp, vertical = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                SelectionMark(selected = selected)
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 "NO.${(index + 1).toString().padStart(3, '0')}",
                 style = Refract.type.monoSmall.copy(fontWeight = FontWeight.Bold),

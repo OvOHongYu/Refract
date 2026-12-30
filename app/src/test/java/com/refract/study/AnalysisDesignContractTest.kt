@@ -49,7 +49,7 @@ class AnalysisDesignContractTest {
         assertEquals(2f, RefractDimens.cardRadius.value, 0.01f)
         assertEquals(4f, RefractDimens.panelRadius.value, 0.01f)
         assertEquals(2f, RefractDimens.controlRadius.value, 0.01f)
-        assertEquals(720, RefractMotion.WarpMs)
+        assertEquals(420, RefractMotion.WarpMs)
         assertEquals(960, RefractMotion.TagRevealMs)
         assertEquals(400, RefractMotion.PushMs)
     }
@@ -87,13 +87,46 @@ class AnalysisDesignContractTest {
     }
 
     @Test
-    fun warpOverlayRunsAndReleasesWithinMeasuredWindow() {
+    fun warpShapeTweenProducesFiniteContinuousSingleContours() {
+        val cls = Class.forName("com.refract.study.designsystem.component.LabPrimitivesKt")
+        val fn = cls.getDeclaredMethod(
+            "shutterContour", Float::class.java, Float::class.java, Float::class.java, Float::class.java, Float::class.java, Float::class.java,
+        ).apply { isAccessible = true }
+
+        fun contour(p: Float): List<androidx.compose.ui.geometry.Offset> =
+            fn.invoke(null, p, 480f, 300f, 960f, 600f, 2f) as List<androidx.compose.ui.geometry.Offset>
+
+        fun widthAt(p: Float): Float {
+            val pts = contour(p)
+            // Every vertex must be finite (no NaN from fractional powers of negative cos).
+            assertTrue("p=$p must not contain NaN/Inf coordinates", pts.all { it.x.isFinite() && it.y.isFinite() })
+            return pts.maxOf { it.x } - pts.minOf { it.x }
+        }
+
+        val widths = listOf(0.04f, 0.10f, 0.16f, 0.24f, 0.34f, 0.44f, 0.50f).map { widthAt(it) }
+        assertTrue("Contour width must expand monotonically into full-screen cover (with hold plateau): $widths", widths.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue("Pre-cover morph must grow continuously", widthAt(0.04f) < widthAt(0.14f) && widthAt(0.14f) < widthAt(0.34f))
+        assertTrue("Full-screen cover phase must span beyond viewport width", widthAt(0.50f) > 960f)
+
+        val shrinkWidths = listOf(0.56f, 0.68f, 0.80f, 0.92f, 1f).map { widthAt(it) }
+        assertTrue("Contour width must contract geometrically to zero: $shrinkWidths", shrinkWidths.zipWithNext().all { (a, b) -> b < a })
+        assertTrue("Final point must collapse to a point (no alpha fade-out)", widthAt(1f) < 0.5f)
+    }
+
+    @Test
+    fun warpOverlaySwitchesOnlyAfterFullCoverAndReleasesWithin420ms() {
         val trigger = mutableStateOf("library")
+        var coveredCount = 0
         composeRule.mainClock.autoAdvance = false
         try {
             composeRule.setContent {
                 RefractTheme(motionEnabled = true) {
-                    WarpTransitionOverlay(triggerKey = trigger.value, enabled = true, code = "LIB")
+                    WarpTransitionOverlay(
+                        triggerKey = trigger.value,
+                        enabled = true,
+                        code = "LIB",
+                        onCovered = { coveredCount++ },
+                    )
                 }
             }
             composeRule.mainClock.advanceTimeByFrame()
@@ -103,14 +136,20 @@ class AnalysisDesignContractTest {
                 composeRule.mainClock.advanceTimeByFrame()
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             }
-            composeRule.mainClock.advanceTimeBy(360)
+            // Before the black contour covers the screen, route switch must NOT have fired yet.
+            assertEquals(0, coveredCount)
+            composeRule.mainClock.advanceTimeBy(150)
             composeRule.mainClock.advanceTimeByFrame()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            // After cover point (~175ms), switch has fired under full black cover and label is visible.
+            assertEquals(1, coveredCount)
             assertTrue(composeRule.onAllNodesWithText("LIB").fetchSemanticsNodes().isNotEmpty())
             composeRule.mainClock.advanceTimeBy(600)
             repeat(3) {
                 composeRule.mainClock.advanceTimeByFrame()
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             }
+            assertEquals(1, coveredCount)
             assertTrue(composeRule.onAllNodesWithText("LIB").fetchSemanticsNodes().isEmpty())
         } finally {
             composeRule.mainClock.autoAdvance = true

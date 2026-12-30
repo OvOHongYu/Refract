@@ -28,24 +28,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * Foreground service that owns the optional background quick-capture bubble. It is only started
- * while the main activity is still in the foreground (onUserLeaveHint), shows the overlay after
- * the app leaves, and is stopped as soon as the main app returns. While an immersive focus
- * session is running, the overlay is suppressed by preference.
+ * Always-resident foreground service for the floating quick-capture bubble. Once enabled it stays
+ * visible in BOTH foreground and background (unlike the old leave-only behavior), keeps a sticky
+ * foreground notification, and is only removed when bubbleEnabled is off, screen is off, the user
+ * temporarily suppresses it during focus sessions, or frame capture temporarily holds it back.
  */
 class BubbleOverlayService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var container: com.refract.study.core.AppContainer
     private var bubbleWindow: BubbleWindow? = null
-    private var shouldShow = false
-    private var panelOpen = false
     private var focusSuppressed = false
     private var screenInteractive = true
     private var latestPrefs = UserPreferences()
     private var startedForeground = false
     private var screenReceiverRegistered = false
-    private var pendingShowRunnable: Runnable? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -81,7 +78,6 @@ class BubbleOverlayService : Service() {
             }.collect { (prefs, suppressed) ->
                 latestPrefs = prefs
                 if (!prefs.bubbleEnabled) {
-                    shouldShow = false
                     removeBubble()
                     stopForegroundAndSelf()
                     return@collect
@@ -93,47 +89,27 @@ class BubbleOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        if (action == null) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (action == ACTION_HIDE_AND_STOP) {
-            shouldShow = false
-            panelOpen = false
-            removeBubble()
-            stopForegroundAndSelf()
-            return START_NOT_STICKY
-        }
-        ensureForeground()
-        when (action) {
-            ACTION_SHOW -> {
-                shouldShow = true
-                pendingShowRunnable?.let { mainHandler.removeCallbacks(it) }
-                val runnable = Runnable { if (shouldShow) updateBubbleVisibility() }
-                pendingShowRunnable = runnable
-                mainHandler.postDelayed(runnable, 160L)
-            }
-            ACTION_PAUSE_BUBBLE -> {
-                panelOpen = true
+        when (intent?.action) {
+            ACTION_HIDE_AND_STOP -> {
                 removeBubble()
-            }
-            ACTION_RESUME_BUBBLE -> {
-                panelOpen = false
-                updateBubbleVisibility()
+                stopForegroundAndSelf()
+                return START_NOT_STICKY
             }
         }
-        return START_NOT_STICKY
+        // Normal start, ACTION_SHOW, system sticky restart (null action), or panel/capture resume.
+        ensureForeground()
+        updateBubbleVisibility()
+        return START_STICKY
     }
 
     private fun updateBubbleVisibility() {
-        val allowed = shouldShow && !panelOpen && !focusSuppressed && screenInteractive &&
-            Settings.canDrawOverlays(this) && latestPrefs.bubbleEnabled
+        val allowed = !focusSuppressed && screenInteractive && Settings.canDrawOverlays(this) &&
+            latestPrefs.bubbleEnabled && !captureHold
         if (!allowed) {
             removeBubble()
             return
         }
-        if (bubbleWindow != null) return
+        if (bubbleWindow?.isAttached() == true) return
         val window = BubbleWindow(
             context = this,
             prefs = latestPrefs,
@@ -157,8 +133,6 @@ class BubbleOverlayService : Service() {
     }
 
     private fun openQuickCapture() {
-        panelOpen = true
-        removeBubble()
         val intent = Intent().apply {
             setClassName(packageName, "com.refract.study.QuickCaptureActivity")
             addFlags(
@@ -168,10 +142,7 @@ class BubbleOverlayService : Service() {
                     Intent.FLAG_ACTIVITY_NO_ANIMATION,
             )
         }
-        runCatching { startActivity(intent) }.onFailure {
-            panelOpen = false
-            updateBubbleVisibility()
-        }
+        runCatching { startActivity(intent) }
     }
 
     private fun ensureForeground() {
@@ -197,7 +168,7 @@ class BubbleOverlayService : Service() {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bubble_notify)
             .setContentTitle("折光 · 速记悬浮球")
-            .setContentText("点按悬浮球，随时记下文字、图片或录音")
+            .setContentText("常驻速记 · 框选截图 · 搜索跳转")
             .setOngoing(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -218,8 +189,8 @@ class BubbleOverlayService : Service() {
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(CHANNEL_ID, "后台速记悬浮球", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "在应用处于后台时保持速记悬浮球可用"
+        val channel = NotificationChannel(CHANNEL_ID, "常驻速记悬浮球", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "在应用前台和后台保持速记悬浮球常驻"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -246,8 +217,6 @@ class BubbleOverlayService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        pendingShowRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingShowRunnable = null
         removeBubble()
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }
@@ -263,6 +232,7 @@ class BubbleOverlayService : Service() {
         private const val CHANNEL_ID = "refract_bubble_overlay"
         private const val NOTIFICATION_ID = 4101
         const val ACTION_SHOW = "com.refract.study.bubble.SHOW"
+        const val ACTION_SYNC = "com.refract.study.bubble.SYNC"
         const val ACTION_HIDE_AND_STOP = "com.refract.study.bubble.HIDE_AND_STOP"
         const val ACTION_PAUSE_BUBBLE = "com.refract.study.bubble.PAUSE"
         const val ACTION_RESUME_BUBBLE = "com.refract.study.bubble.RESUME"
@@ -271,34 +241,53 @@ class BubbleOverlayService : Service() {
         var isRunning: Boolean = false
             private set
 
-        fun pauseIfRunning(context: Context) {
+        /** True only during active screen-frame capture so our own bubble is not inside the screenshot. */
+        @Volatile
+        private var captureHold: Boolean = false
+
+        fun beginCaptureHold(context: Context) {
+            captureHold = true
+            refresh(context)
+        }
+
+        fun endCaptureHold(context: Context) {
+            captureHold = false
+            refresh(context)
+        }
+
+        fun refresh(context: Context) {
             if (!isRunning) return
             runCatching {
-                context.startService(Intent(context, BubbleOverlayService::class.java).setAction(ACTION_PAUSE_BUBBLE))
+                context.startService(Intent(context, BubbleOverlayService::class.java).setAction(ACTION_SYNC))
             }
         }
 
-        fun resumeIfRunning(context: Context) {
-            if (!isRunning) return
-            runCatching {
-                context.startService(Intent(context, BubbleOverlayService::class.java).setAction(ACTION_RESUME_BUBBLE))
-            }
-        }
+        @Deprecated("Bubble is always resident; kept for binary source compatibility.", ReplaceWith("refresh(context)"))
+        fun pauseIfRunning(context: Context) = refresh(context)
+
+        @Deprecated("Bubble is always resident; kept for binary source compatibility.", ReplaceWith("refresh(context)"))
+        fun resumeIfRunning(context: Context) = refresh(context)
     }
 }
 
-/** Small helper used by activities and settings to drive the overlay service safely. */
+/** Helper used by activities and settings to start/sync the always-on overlay service safely. */
 object BubbleController {
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-    /** Must be called while [activityContext] is still foreground (e.g. onUserLeaveHint). */
-    fun showAfterLeave(context: Context) {
+    /** Starts (if needed) and shows the resident bubble. Safe from a foreground Activity or settings page. */
+    fun sync(context: Context) {
         if (!canDrawOverlays(context)) return
         runCatching {
-            val intent = Intent(context, BubbleOverlayService::class.java).setAction(BubbleOverlayService.ACTION_SHOW)
-            context.startForegroundService(intent)
+            val intent = Intent(context, BubbleOverlayService::class.java).setAction(BubbleOverlayService.ACTION_SYNC)
+            if (BubbleOverlayService.isRunning) {
+                context.startService(intent)
+            } else {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            }
         }
     }
+
+    fun showAfterLeave(context: Context) = sync(context)
 
     fun hideAndStop(context: Context) {
         if (!BubbleOverlayService.isRunning) return

@@ -1,7 +1,6 @@
 package com.refract.study.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -83,12 +82,13 @@ import com.refract.study.designsystem.component.GlassPanel
 import com.refract.study.designsystem.component.LabCrosshair
 import com.refract.study.designsystem.component.LabSectionRule
 import com.refract.study.designsystem.component.LimeAction
+import com.refract.study.designsystem.component.MultiImagePickerContract
 import com.refract.study.designsystem.component.PrismSpinner
 import com.refract.study.designsystem.component.SegmentedLens
 import com.refract.study.designsystem.theme.LabCondensed
 import com.refract.study.designsystem.theme.Refract
 import com.refract.study.designsystem.theme.RefractMotion
-import com.refract.study.feature.library.LibraryCardsPane
+import com.refract.study.feature.library.LibraryMultiSelectControls
 import com.refract.study.feature.library.LibraryViewModel
 import com.refract.study.feature.views.folders.FolderExplorerPane
 import com.refract.study.feature.views.graph.GenealogyPane
@@ -99,12 +99,12 @@ import kotlinx.coroutines.launch
 private val HubBlack = Color(0xFF0B0C0A)
 private val HubPaper = Color(0xFFF5F4F0)
 
+// 原「卡片」与「文件夹」页合并为统一的「文件夹」页（置顶并默认选中），内部切换档案翻阅 / 平面列表。
 private enum class LibraryLens(val label: String) {
-    CARDS("卡片"),
+    FOLDERS("文件夹"),
     OUTLINE("大纲"),
     GRAPH("谱系"),
     TAGS("标签"),
-    FOLDERS("文件夹"),
 }
 
 @Composable
@@ -122,18 +122,21 @@ fun LibraryHubScreen(
         factory = RefractVmFactory(container) { LibraryViewModel(it) },
     )
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val selectedIds by viewModel.selected.collectAsStateWithLifecycle()
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    val effectiveSelectionMode = selectionMode || selectedIds.isNotEmpty()
     val c = Refract.colors
     val scope = rememberCoroutineScope()
     val widthDp = LocalConfiguration.current.screenWidthDp
     val wide = widthDp >= 840
-    var lensName by rememberSaveable { mutableStateOf(LibraryLens.CARDS.name) }
-    val lens = runCatching { LibraryLens.valueOf(lensName) }.getOrDefault(LibraryLens.CARDS)
+    var lensName by rememberSaveable { mutableStateOf(LibraryLens.FOLDERS.name) }
+    val lens = runCatching { LibraryLens.valueOf(lensName) }.getOrDefault(LibraryLens.FOLDERS)
     var showCapture by remember { mutableStateOf(false) }
     var captureBusy by remember { mutableStateOf(false) }
     val unclassified = remember(ui.notes) { ui.notes.filter { it.folderId == null } }
     val motion = Refract.motionEnabled
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+    val imagePicker = rememberLauncherForActivityResult(MultiImagePickerContract()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
                 captureBusy = true
@@ -192,11 +195,41 @@ fun LibraryHubScreen(
                     )
                     if (wide) {
                         Text(
-                            "SECTION INDEX // 05 VIEWS",
+                            "SECTION INDEX // 04 VIEWS",
                             style = Refract.type.monoSmall,
                             color = c.inkTertiary,
                             modifier = Modifier.align(Alignment.CenterEnd),
                         )
+                    }
+                }
+                // Multi-select is available on 文件夹(3D/列表)、大纲、标签; excluded on 谱系 (GRAPH).
+                if (lens != LibraryLens.GRAPH) {
+                    Spacer(Modifier.height(4.dp))
+                    LibraryMultiSelectControls(
+                        viewModel = viewModel,
+                        notesInScope = ui.notes,
+                        selectionMode = effectiveSelectionMode,
+                        onSelectionModeChange = { mode ->
+                            selectionMode = mode
+                            if (!mode) viewModel.clearSelection()
+                        },
+                        onOrganize = { ids -> onOrganize(ids, true) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (effectiveSelectionMode) {
+                        Text(
+                            if (lens == LibraryLens.FOLDERS) "长按条目进入多选，3D 视图可点底部「选择」按钮"
+                            else "点按条目勾选多选，或长按条目快速进入多选",
+                            style = Refract.type.monoSmall.copy(fontSize = 8.5.sp),
+                            color = c.inkTertiary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                LaunchedEffect(lens) {
+                    if (lens == LibraryLens.GRAPH) {
+                        selectionMode = false
+                        viewModel.clearSelection()
                     }
                 }
                 AnimatedVisibility(visible = unclassified.isNotEmpty() && !ui.loading) {
@@ -233,21 +266,18 @@ fun LibraryHubScreen(
                     label = "library-lens-track",
                 ) { targetLens ->
                     when (targetLens) {
-                        LibraryLens.CARDS -> LibraryCardsPane(
-                            viewModel = viewModel,
-                            onOpenNote = { id -> onOpenNote(id, null) },
-                            onOrganize = { ids -> onOrganize(ids, true) },
-                            onCreateNote = { onOpenNewNote(false) },
-                            onAddImages = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = if (wide) 28.dp else 20.dp),
-                        )
                         LibraryLens.OUTLINE -> OutlinePane(
                             notes = ui.notes,
                             folders = ui.folders,
                             expandedWidth = wide,
                             onOpenNote = { id, blockId -> onOpenNote(id, blockId) },
+                            selectedIds = selectedIds,
+                            selectionMode = effectiveSelectionMode,
+                            onToggleSelect = { id -> viewModel.toggleSelect(id) },
+                            onEnterSelection = { id ->
+                                selectionMode = true
+                                viewModel.toggleSelect(id)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                         LibraryLens.GRAPH -> GenealogyPane(
@@ -263,6 +293,13 @@ fun LibraryHubScreen(
                             tags = ui.tags,
                             expanded = wide,
                             onOpenNote = { id, _ -> onOpenNote(id, null) },
+                            selectedIds = selectedIds,
+                            selectionMode = effectiveSelectionMode,
+                            onToggleSelect = { id -> viewModel.toggleSelect(id) },
+                            onEnterSelection = { id ->
+                                selectionMode = true
+                                viewModel.toggleSelect(id)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                         LibraryLens.FOLDERS -> FolderExplorerPane(
@@ -270,6 +307,18 @@ fun LibraryHubScreen(
                             folders = ui.folders,
                             expanded = wide,
                             onOpenNote = { id, _ -> onOpenNote(id, null) },
+                            onCreateNote = { onOpenNewNote(false) },
+                            bottomContentPadding = 64.dp,
+                            selectedIds = selectedIds,
+                            selectionMode = effectiveSelectionMode,
+                            onToggleSelect = { id ->
+                                selectionMode = true
+                                viewModel.toggleSelect(id)
+                            },
+                            onEnterSelection = { id ->
+                                selectionMode = true
+                                viewModel.toggleSelect(id)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -277,7 +326,7 @@ fun LibraryHubScreen(
             }
         }
 
-        if (lens == LibraryLens.CARDS) {
+        if (lens == LibraryLens.FOLDERS) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = if (wide) 32.dp else 20.dp, bottom = 18.dp)) {
                 LimeAction(text = "速记", icon = Icons.Outlined.Add, onClick = { showCapture = true })
             }
@@ -295,7 +344,7 @@ fun LibraryHubScreen(
             },
             onImages = {
                 showCapture = false
-                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                imagePicker.launch(Unit)
             },
             onRecord = {
                 showCapture = false

@@ -306,7 +306,7 @@ fun LibraryCardsPane(
 }
 
 @Composable
-private fun SelectionBar(
+internal fun SelectionBar(
     selectedCount: Int,
     totalCount: Int,
     onOrganize: () -> Unit,
@@ -781,7 +781,7 @@ private fun EmptyLibrary(onCreateNote: () -> Unit, onAddImages: () -> Unit) {
 }
 
 @Composable
-private fun MoveDialog(
+internal fun MoveDialog(
     folders: List<com.refract.study.core.model.Folder>,
     selectedCount: Int,
     onDismiss: () -> Unit,
@@ -862,7 +862,7 @@ private fun FolderOptionRow(title: String, subtitle: String, selected: Boolean, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BulkTagDialog(
+internal fun BulkTagDialog(
     state: LibraryUiState,
     selectedIds: Set<Long>,
     onDismiss: () -> Unit,

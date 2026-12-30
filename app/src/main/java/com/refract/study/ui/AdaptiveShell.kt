@@ -68,6 +68,7 @@ private val ShellPaper = Color(0xFFF5F4F0)
 fun AdaptiveShell(
     navController: NavHostController,
     currentRoute: String?,
+    onNavigate: (String, () -> Unit) -> Unit = { _, action -> action() },
     content: @Composable () -> Unit,
 ) {
     val c = Refract.colors
@@ -81,14 +82,18 @@ fun AdaptiveShell(
 
     fun go(item: NavItem) {
         if (item.route == "focus") {
-            if (currentRoute != "focus") navController.navigate("focus") { launchSingleTop = true }
+            if (currentRoute != "focus") {
+                onNavigate(item.route) { navController.navigate("focus") { launchSingleTop = true } }
+            }
             return
         }
         if (currentRoute == item.route) return
-        navController.navigate(item.route) {
-            popUpTo("library") { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        onNavigate(item.route) {
+            navController.navigate(item.route) {
+                popUpTo("library") { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 

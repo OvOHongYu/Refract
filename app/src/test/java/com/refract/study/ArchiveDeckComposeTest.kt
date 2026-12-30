@@ -165,6 +165,69 @@ class ArchiveDeckComposeTest {
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun mergedFolderPageFiltersArchiveBySelectedFolder() {
+        val folderA = runBlocking { app.container.taxonomyRepository.createFolder("合并归档甲组") }
+        val folderB = runBlocking { app.container.taxonomyRepository.createFolder("合并归档乙组") }
+        runBlocking {
+            repeat(2) { i ->
+                app.container.noteRepository.createNote(
+                    initialBlocks = listOf(BlockFactory.text(text = "甲组色散笔记正文 $i")),
+                    folderId = folderA, manualTitle = "甲组专属笔记$i",
+                )
+            }
+            app.container.noteRepository.createNote(
+                initialBlocks = listOf(BlockFactory.text(text = "乙组光谱笔记正文")),
+                folderId = folderB, manualTitle = "乙组专属笔记",
+            )
+        }
+        composeRule.setContent {
+            RefractTheme(motionEnabled = false) {
+                Box(Modifier.fillMaxSize()) {
+                    com.refract.study.ui.RefractRoot(app.container)
+                }
+            }
+        }
+        composeRule.waitUntil(8_000) { composeRule.onAllNodesWithContentDescription("档案滑轨").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitForIdle()
+
+        // Merged folder page is the default first lens; old "卡片" lens tab removed.
+        assertTrue(composeRule.onAllNodesWithText("卡片").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("档案翻阅").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("平面列表").fetchSemanticsNodes().isNotEmpty())
+
+        // Selecting folder A restricts 3D rail to folder A's two notes only (scroll horizontal chip row to reveal it).
+        composeRule.onNodeWithText("合并归档甲组").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, countRailItems())
+
+        // Flat mode is folder & notes list filtered to the same folder.
+        composeRule.onNodeWithText("平面列表").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText("甲组专属笔记", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("乙组专属笔记", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Switching back to 3D keeps the same folder filter.
+        composeRule.onNodeWithText("档案翻阅").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, countRailItems())
+    }
+
+    private fun countRailItems(): Int {
+        fun walk(v: android.view.View): Int? {
+            if (v.javaClass.simpleName == "RailCarouselView") {
+                val f = v.javaClass.getDeclaredField("items").apply { isAccessible = true }
+                return (f.get(v) as List<*>).size
+            }
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        return requireNotNull(walk(composeRule.activity.window.decorView))
+    }
+
+    @Test
     fun searchMatrixSlidesLiftsAndOpensNote() {
         val marker = "矩阵检索晶格"
         runBlocking {

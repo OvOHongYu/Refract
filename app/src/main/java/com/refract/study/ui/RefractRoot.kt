@@ -4,8 +4,6 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -29,7 +27,10 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,43 +74,44 @@ private fun organizeRoute(ids: List<Long>, previewOnly: Boolean): String =
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.isZoomRoute(route: String?): Boolean =
     route?.startsWith("focus") == true || route?.startsWith("editor") == true
 
+// Geometric push/scale transitions only — no alpha cross-dissolve between screens (shutter morph covers the cut).
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.labEnter(): EnterTransition =
     if (isZoomRoute(targetState.destination.route)) {
         scaleIn(
-            initialScale = 0.88f,
+            initialScale = 0.90f,
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs, easing = RefractMotion.LabPush),
-        ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(RefractMotion.FastMs))
+        )
     } else {
         slideInHorizontally(
             initialOffsetX = { it },
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.PushMs, easing = RefractMotion.LabPush),
-        ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(RefractMotion.FastMs))
+        )
     }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.labExit(): ExitTransition =
     if (isZoomRoute(targetState.destination.route) || isZoomRoute(initialState.destination.route)) {
         scaleOut(
-            targetScale = 1.06f,
+            targetScale = 1.04f,
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs, easing = RefractMotion.LabPush),
-        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs))
+        )
     } else {
         slideOutHorizontally(
-            targetOffsetX = { -it / 3 },
+            targetOffsetX = { -it / 4 },
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.PushMs, easing = RefractMotion.LabPush),
-        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs))
+        )
     }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.labPopEnter(): EnterTransition =
     if (isZoomRoute(initialState.destination.route) || isZoomRoute(targetState.destination.route)) {
         scaleIn(
-            initialScale = 0.94f,
+            initialScale = 0.95f,
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs, easing = RefractMotion.LabPush),
-        ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(RefractMotion.FastMs))
+        )
     } else {
         slideInHorizontally(
-            initialOffsetX = { -it / 3 },
+            initialOffsetX = { -it / 4 },
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.PushMs, easing = RefractMotion.LabPush),
-        ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(RefractMotion.FastMs))
+        )
     }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.labPopExit(): ExitTransition =
@@ -117,12 +119,12 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.labPopExit(): Exit
         scaleOut(
             targetScale = 0.92f,
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs, easing = RefractMotion.LabPush),
-        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs))
+        )
     } else {
         slideOutHorizontally(
             targetOffsetX = { it },
             animationSpec = androidx.compose.animation.core.tween(RefractMotion.PushMs, easing = RefractMotion.LabPush),
-        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(RefractMotion.BaseMs))
+        )
     }
 
 private fun routeCode(route: String?): String = when {
@@ -136,7 +138,11 @@ private fun routeCode(route: String?): String = when {
 }
 
 @Composable
-fun RefractRoot(container: AppContainer) {
+fun RefractRoot(
+    container: AppContainer,
+    pendingOpenNoteId: Long? = null,
+    onConsumeOpenNote: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -144,6 +150,8 @@ fun RefractRoot(container: AppContainer) {
     val snackbarHostState = remember { SnackbarHostState() }
     val c = Refract.colors
     val motion = Refract.motionEnabled
+    val prefs by container.settings.preferences.collectAsState(initial = com.refract.study.core.model.UserPreferences())
+    val transitionAnim = motion && prefs.transitionEnabled
 
     LaunchedEffect(container) {
         container.messages.messages.collect { message ->
@@ -167,29 +175,63 @@ fun RefractRoot(container: AppContainer) {
     Box(Modifier.fillMaxSize()) {
         if (!isFocus) AmbientField(Modifier.matchParentSize())
 
-        AdaptiveShell(navController = navController, currentRoute = route) {
+        // Route switching is gated by the black morph overlay: navigation runs ONLY inside onCovered.
+        var overlayToken by remember { mutableStateOf("idle") }
+        var overlayCode by remember { mutableStateOf("RL") }
+        var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+        var overlaySeq by remember { mutableStateOf(0) }
+        val skipBootForDeepNote = remember { pendingOpenNoteId != null }
+
+        val performTransition: (String, () -> Unit) -> Unit = { targetKey, action ->
+            if (!transitionAnim) {
+                action()
+            } else {
+                pendingAction = action
+                overlayCode = routeCode(targetKey)
+                overlaySeq += 1
+                overlayToken = "route-${overlaySeq}"
+            }
+        }
+
+        LaunchedEffect(transitionAnim) {
+            if (!transitionAnim) {
+                val queued = pendingAction
+                pendingAction = null
+                queued?.invoke()
+            }
+        }
+
+        LaunchedEffect(pendingOpenNoteId) {
+            val noteId = pendingOpenNoteId ?: return@LaunchedEffect
+            if (noteId > 0L) {
+                performTransition("editor") { navController.navigate(editorRoute(noteId)) }
+            }
+            onConsumeOpenNote()
+        }
+
+        AdaptiveShell(navController = navController, currentRoute = route, onNavigate = performTransition) {
             NavHost(
                 navController = navController,
                 startDestination = "library",
                 modifier = Modifier.fillMaxSize(),
-                enterTransition = { if (motion) labEnter() else EnterTransition.None },
-                exitTransition = { if (motion) labExit() else ExitTransition.None },
-                popEnterTransition = { if (motion) labPopEnter() else EnterTransition.None },
-                popExitTransition = { if (motion) labPopExit() else ExitTransition.None },
+                enterTransition = { if (transitionAnim) labEnter() else EnterTransition.None },
+                exitTransition = { if (transitionAnim) labExit() else ExitTransition.None },
+                popEnterTransition = { if (transitionAnim) labPopEnter() else EnterTransition.None },
+                popExitTransition = { if (transitionAnim) labPopExit() else ExitTransition.None },
             ) {
                 composable("library") {
                     LibraryHubScreen(
                         onOpenNote = { id, blockId ->
-                            if (route == "library") navController.navigate(editorRoute(id, blockId))
+                            if (route == "library") performTransition("editor") { navController.navigate(editorRoute(id, blockId)) }
                         },
                         onOpenNewNote = { record ->
-                            if (route == "library") navController.navigate(editorRoute(0L, null, record))
+                            if (route == "library") performTransition("editor") { navController.navigate(editorRoute(0L, null, record)) }
                         },
-                        onOpenSearch = { navController.navigate("search") },
+                        onOpenSearch = { performTransition("search") { navController.navigate("search") } },
                         onOrganize = { ids, previewOnly ->
-                            if (ids.isNotEmpty()) navController.navigate(organizeRoute(ids, previewOnly))
+                            if (ids.isNotEmpty()) performTransition("organize") { navController.navigate(organizeRoute(ids, previewOnly)) }
                         },
-                        onOpenHistory = { navController.navigate("organize/history") },
+                        onOpenHistory = { performTransition("organize/history") { navController.navigate("organize/history") } },
                     )
                 }
 
@@ -208,15 +250,15 @@ fun RefractRoot(container: AppContainer) {
                         noteId = noteId,
                         startRecording = record,
                         focusBlockId = focus,
-                        onBack = { navController.popBackStack() },
-                        onOpenAsrSettings = { navController.navigate("settings/asr") },
+                        onBack = { performTransition("back") { navController.popBackStack() } },
+                        onOpenAsrSettings = { performTransition("settings/asr") { navController.navigate("settings/asr") } },
                     )
                 }
 
                 composable("search") {
                     SearchScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenNote = { id -> navController.navigate(editorRoute(id)) },
+                        onBack = { performTransition("back") { navController.popBackStack() } },
+                        onOpenNote = { id -> performTransition("editor") { navController.navigate(editorRoute(id)) } },
                     )
                 }
 
@@ -232,34 +274,34 @@ fun RefractRoot(container: AppContainer) {
                     OrganizeScreen(
                         noteIds = ids,
                         previewOnly = previewOnly,
-                        onBack = { navController.popBackStack() },
+                        onBack = { performTransition("back") { navController.popBackStack() } },
                         onDone = { navController.popBackStack() },
-                        onOpenAiSettings = { navController.navigate("settings/ai") },
-                        onOpenHistory = { navController.navigate("organize/history") },
+                        onOpenAiSettings = { performTransition("settings/ai") { navController.navigate("settings/ai") } },
+                        onOpenHistory = { performTransition("organize/history") { navController.navigate("organize/history") } },
                     )
                 }
 
                 composable("organize/history") {
-                    OrganizeHistoryScreen(onBack = { navController.popBackStack() })
+                    OrganizeHistoryScreen(onBack = { performTransition("back") { navController.popBackStack() } })
                 }
 
                 composable("focus") {
-                    PomodoroScreen(onBack = { navController.popBackStack() })
+                    PomodoroScreen(onBack = { performTransition("back") { navController.popBackStack() } })
                 }
 
                 composable("settings") {
                     SettingsScreen(
-                        onOpenAi = { navController.navigate("settings/ai") },
-                        onOpenAsr = { navController.navigate("settings/asr") },
-                        onOpenBubble = { navController.navigate("settings/bubble") },
-                        onOpenAppearance = { navController.navigate("settings/appearance") },
-                        onOpenHistory = { navController.navigate("organize/history") },
+                        onOpenAi = { performTransition("settings/ai") { navController.navigate("settings/ai") } },
+                        onOpenAsr = { performTransition("settings/asr") { navController.navigate("settings/asr") } },
+                        onOpenBubble = { performTransition("settings/bubble") { navController.navigate("settings/bubble") } },
+                        onOpenAppearance = { performTransition("settings/appearance") { navController.navigate("settings/appearance") } },
+                        onOpenHistory = { performTransition("organize/history") { navController.navigate("organize/history") } },
                     )
                 }
-                composable("settings/ai") { AiSettingsScreen(onBack = { navController.popBackStack() }) }
-                composable("settings/asr") { AsrSettingsScreen(onBack = { navController.popBackStack() }) }
-                composable("settings/bubble") { BubbleSettingsScreen(onBack = { navController.popBackStack() }) }
-                composable("settings/appearance") { AppearanceScreen(onBack = { navController.popBackStack() }) }
+                composable("settings/ai") { AiSettingsScreen(onBack = { performTransition("back") { navController.popBackStack() } }) }
+                composable("settings/asr") { AsrSettingsScreen(onBack = { performTransition("back") { navController.popBackStack() } }) }
+                composable("settings/bubble") { BubbleSettingsScreen(onBack = { performTransition("back") { navController.popBackStack() } }) }
+                composable("settings/appearance") { AppearanceScreen(onBack = { performTransition("back") { navController.popBackStack() } }) }
             }
         }
 
@@ -302,10 +344,15 @@ fun RefractRoot(container: AppContainer) {
         }
 
         WarpTransitionOverlay(
-            triggerKey = route,
-            enabled = motion,
-            code = routeCode(route),
+            triggerKey = overlayToken,
+            enabled = transitionAnim,
+            code = overlayCode,
+            onCovered = {
+                val action = pendingAction
+                pendingAction = null
+                action?.invoke()
+            },
         )
-        AnalysisBootOverlay(enabled = motion)
+        AnalysisBootOverlay(enabled = motion && !skipBootForDeepNote)
     }
 }

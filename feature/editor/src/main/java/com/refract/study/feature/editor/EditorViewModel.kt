@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -96,6 +97,8 @@ class EditorViewModel(
     private var recordingPollJob: Job? = null
     private var recordingFile: File? = null
     private var dirty = false
+    private var saveInFlight = false
+    private var titleDirty = false
     private var editEpoch = 0L
     private val saveMutex = Mutex()
     private var lastPolishBefore: List<NoteBlock>? = null
@@ -123,13 +126,16 @@ class EditorViewModel(
         observeJob = viewModelScope.launch {
             container.noteRepository.observeNote(noteId).collect { detail ->
                 if (detail == null) return@collect
+                if (detail.note.title == _state.value.title) titleDirty = false
                 _state.update { current ->
-                    if (!dirty) {
+                    if (!dirty && !saveInFlight) {
+                        // Never let a differing DB title overwrite a locally edited, unconfirmed title.
+                        val acceptDbTitle = !titleDirty || detail.note.title == current.title
                         current.copy(
                             loading = false,
                             noteId = detail.note.id,
-                            title = detail.note.title,
-                            titleAuto = detail.note.titleAuto,
+                            title = if (acceptDbTitle) detail.note.title else current.title,
+                            titleAuto = if (acceptDbTitle) detail.note.titleAuto else current.titleAuto,
                             blocks = detail.note.blocks,
                             tags = detail.tags,
                             assets = detail.assets,
@@ -164,6 +170,7 @@ class EditorViewModel(
 
     fun updateTitle(title: String) {
         _state.update { it.copy(title = title.take(120), titleAuto = title.isBlank()) }
+        titleDirty = true
         markEdited()
         scheduleSave()
     }
@@ -630,6 +637,17 @@ class EditorViewModel(
                 return@launch
             }
             saveJob?.cancel()
+            // Only on exiting the editor: restore persisted/derived title if the user left the title blank.
+            if (_state.value.title.isBlank() && _state.value.noteId > 0) {
+                val fallback = withContext(Dispatchers.IO) {
+                    runCatching { container.noteRepository.observeNote(_state.value.noteId).first()?.note?.title }.getOrNull()
+                }
+                if (!fallback.isNullOrBlank()) {
+                    titleDirty = true
+                    dirty = true
+                    _state.update { it.copy(title = fallback, titleAuto = true) }
+                }
+            }
             saveNow()
             onDone()
         }
@@ -655,20 +673,35 @@ class EditorViewModel(
             val snapshot = _state.value
             if (snapshot.noteId <= 0) return
             val epochAtStart = editEpoch
-            dirty = false
+            saveInFlight = true
+            // Keep dirty=true across the DB write: clearing it early lets stale Room emissions revert local edits.
             _state.update { it.copy(saving = true) }
             val ok = withContext(Dispatchers.IO) {
                 runCatching { container.noteRepository.saveNote(snapshot.noteId, snapshot.title, snapshot.titleAuto, snapshot.blocks) }
                     .getOrDefault(false)
             }
+            saveInFlight = false
             if (ok) {
+                if (editEpoch == epochAtStart) {
+                    dirty = false
+                    // Blank title must stay blank while editing (DB stores a fallback title only); restore on exit.
+                    if (snapshot.title.isNotBlank()) titleDirty = false
+                } else {
+                    dirty = true
+                }
                 _state.update { it.copy(saving = false, savedAt = System.currentTimeMillis()) }
             } else {
                 dirty = true
                 _state.update { it.copy(saving = false) }
                 showNotice("保存失败，请重试")
             }
-            if (editEpoch != epochAtStart) dirty = true
+            // If the user kept typing during the IO save, schedule a follow-up save (not just a bare dirty flag).
+            if (dirty && editEpoch != epochAtStart) {
+                viewModelScope.launch {
+                    delay(250)
+                    saveNow()
+                }
+            }
         }
     }
 

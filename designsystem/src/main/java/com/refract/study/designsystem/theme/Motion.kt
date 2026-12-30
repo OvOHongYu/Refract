@@ -23,7 +23,8 @@ object RefractMotion {
     const val BaseMs = 400
     const val SlowMs = 720
     const val CinematicMs = 1200
-    const val WarpMs = 720
+    const val WarpMs = 420
+    const val WarpCoverMs = 175
     const val PushMs = 400
     const val TagRevealMs = 960
     const val WipeMs = 240
@@ -46,9 +47,9 @@ object RefractMotion {
     fun warpScale(): FiniteAnimationSpec<Float> = keyframes {
         durationMillis = WarpMs
         0f at 0
-        1.22f at 160
-        0.9f at 320
-        1.04f at 500
+        1.22f at (WarpMs * 160 / 720)
+        0.9f at (WarpMs * 320 / 720)
+        1.04f at (WarpMs * 500 / 720)
         1f at WarpMs
     }
 

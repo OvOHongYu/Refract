@@ -220,7 +220,7 @@ fun SettingsScreen(
                     index = "03",
                     icon = Icons.Outlined.TouchApp,
                     title = "后台速记悬浮球",
-                    subtitle = if (prefs.bubbleEnabled) "已开启 · 离开应用时贴边出现；回到应用自动收起" else "未开启 · 开启后可在任意应用之上快速记笔记",
+                    subtitle = if (prefs.bubbleEnabled) "已开启 · 前后台常驻贴边显示；支持速记、框选截图与搜索跳转" else "未开启 · 开启后悬浮球将在前台与后台常驻显示",
                     statusText = if (prefs.bubbleEnabled) "已开启" else "未开启",
                     statusTone = if (prefs.bubbleEnabled) StatusTone.ACCENT else StatusTone.NEUTRAL,
                     onClick = onOpenBubble,
@@ -1006,6 +1006,15 @@ fun AppearanceScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth()) {
                 ModuleCardHeader(code = "M", title = "动效与触感", label = "MOTION & HAPTICS")
                 Spacer(Modifier.height(4.dp))
+                ToggleRow(
+                    title = "转场动画",
+                    subtitle = "开启页面切换时的黑场形状变形与转场过渡动画；关闭后页面立即切换。",
+                    checked = prefs.transitionEnabled,
+                    onCheckedChange = { value ->
+                        scope.launch { container.settings.setTransitionEnabled(value) }
+                    },
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.glassStroke))
                 ToggleRow(
                     title = "减少动态效果",
                     subtitle = "关闭入场位移、标签擦除与装饰动画；保留即时状态反馈。",

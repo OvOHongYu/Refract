@@ -6,7 +6,9 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,8 +68,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -77,6 +85,9 @@ import com.refract.study.core.model.NoteSummary
 import com.refract.study.core.model.buildTree
 import com.refract.study.core.model.hasBlockKind
 import com.refract.study.core.model.pathsById
+import com.refract.study.feature.views.SelectionMark
+import com.refract.study.designsystem.component.ArchiveDeck
+import com.refract.study.designsystem.component.ArchiveDeckItem
 import com.refract.study.designsystem.component.ClosePill
 import com.refract.study.designsystem.component.GlassIconButton
 import com.refract.study.designsystem.component.GlassPanel
@@ -125,18 +136,26 @@ fun FolderExplorerPane(
     expanded: Boolean,
     onOpenNote: (Long, String?) -> Unit,
     modifier: Modifier = Modifier,
+    onCreateNote: (() -> Unit)? = null,
+    bottomContentPadding: Dp = 0.dp,
+    selectedIds: Set<Long> = emptySet(),
+    selectionMode: Boolean = false,
+    onToggleSelect: ((Long) -> Unit)? = null,
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as RefractApp).container }
     val scope = rememberCoroutineScope()
     var selectedKey by rememberSaveable { mutableStateOf(KEY_ALL) }
+    var archiveMode by rememberSaveable { mutableStateOf(true) }
     var nameDialog by remember { mutableStateOf<FolderNameDialogState?>(null) }
     var deleteTarget by remember { mutableStateOf<Folder?>(null) }
 
     val paths = remember(folders) { folders.pathsById() }
     val rows = remember(notes, folders) { buildFolderTreeRows(notes, folders) }
     val selectedFolder = folders.firstOrNull { it.id == selectedKey }
+    // Strictly filter notes to the currently selected folder for both 3D archive view and flat list.
     val visibleNotes = remember(notes, selectedKey) {
         when (selectedKey) {
             KEY_ALL -> notes
@@ -149,6 +168,39 @@ fun FolderExplorerPane(
         KEY_UNCLASSIFIED -> "未分类"
         else -> paths[selectedKey] ?: selectedFolder?.name ?: "文件夹"
     }
+    val archiveItems = remember(visibleNotes, paths, selectedIds) {
+        visibleNotes.map { note ->
+            val typeCode = when {
+                note.hasBlockKind(BlockKinds.AUDIO) -> "AUD"
+                note.hasBlockKind(BlockKinds.IMAGE) -> "IMG"
+                else -> "DOC"
+            }
+            val typeLabel = when (typeCode) {
+                "AUD" -> "音频档案"
+                "IMG" -> "图文档案"
+                else -> "文本档案"
+            }
+            val folderName = note.folderId?.let { paths[it] } ?: "未分类"
+            ArchiveDeckItem(
+                id = note.id,
+                code = "X-" + note.id.toString().padStart(3, '0'),
+                stickerCode = "NO." + note.id.toString().padStart(3, '0'),
+                typeCode = typeCode,
+                typeLabel = typeLabel,
+                title = note.title.ifBlank { "未命名笔记" },
+                body = AnnotatedString(note.excerpt.ifBlank { "此档案暂无摘要，打开笔记查看完整正文与批注。" }),
+                tags = note.tags.map { it.name },
+                metaLabel = "FOLDER ARCHIVE",
+                metaValue = folderName,
+                dateLabel = formatFolderDate(note.updatedAt),
+                pinned = note.pinned,
+                running = note.mediaRunning,
+                selected = note.id in selectedIds,
+            )
+        }
+    }
+
+    val onCreateFolder = { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = selectedFolder?.id) }
 
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -156,21 +208,19 @@ fun FolderExplorerPane(
                 .widthIn(max = 1320.dp)
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = if (expanded) 20.dp else 14.dp, vertical = 6.dp),
         ) {
             if (expanded) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     GlassPanel(
-                        modifier = Modifier.width(300.dp).fillMaxHeight(),
+                        modifier = Modifier.width(264.dp).fillMaxHeight(),
                         strong = true,
                         radius = RefractDimens.cardRadius,
                         auroraEdge = false,
                         contentPadding = PaddingValues(12.dp),
                     ) {
                         Column(Modifier.fillMaxSize()) {
-                            FolderPanelHeader(
-                                onCreate = { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = selectedFolder?.id) },
-                            )
+                            FolderPanelHeader(onCreate = onCreateFolder)
                             Spacer(Modifier.height(6.dp))
                             Box(Modifier.fillMaxWidth().height(1.dp).background(c.glassStroke))
                             Spacer(Modifier.height(6.dp))
@@ -188,7 +238,7 @@ fun FolderExplorerPane(
                             Box(Modifier.fillMaxWidth().height(1.dp).background(c.glassStroke))
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "删除文件夹时：子文件夹上移，笔记进入未分类。",
+                                "选中文件夹后，3D 档案翻阅仅显示该文件夹内的笔记。",
                                 style = Refract.type.monoSmall,
                                 color = c.inkTertiary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -196,64 +246,94 @@ fun FolderExplorerPane(
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        FolderContentHeader(
-                            title = selectedTitle,
+                        FolderViewModeToggle(
+                            archiveMode = archiveMode,
+                            onModeChange = { archiveMode = it },
+                            selectedTitle = selectedTitle,
                             count = visibleNotes.size,
                             selectedFolder = selectedFolder,
+                            showFolderActions = archiveMode,
                             onCreateChild = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = folder.id) } },
                             onRename = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.RENAME, folderId = folder.id, initial = folder.name) } },
                             onDelete = selectedFolder?.let { folder -> { deleteTarget = folder } },
                         )
-                        Spacer(Modifier.height(10.dp))
-                        FolderNotesList(
+                        Spacer(Modifier.height(8.dp))
+                        FolderArchiveArea(
                             notes = visibleNotes,
+                            archiveItems = archiveItems,
+                            archiveMode = archiveMode,
+                            selectedKey = selectedKey,
+                            selectedTitle = selectedTitle,
                             paths = paths,
+                            selectedFolder = selectedFolder,
                             onOpenNote = onOpenNote,
+                            onShowAll = { selectedKey = KEY_ALL },
+                            onCreateNote = onCreateNote,
+                            bottomContentPadding = bottomContentPadding,
+                            selectedIds = selectedIds,
+                            selectionMode = selectionMode,
+                            onToggleSelect = onToggleSelect,
+                            onEnterSelection = onEnterSelection,
+                            onCreateChild = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = folder.id) } },
+                            onRename = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.RENAME, folderId = folder.id, initial = folder.name) } },
+                            onDelete = selectedFolder?.let { folder -> { deleteTarget = folder } },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                     }
                 }
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    GlassPanel(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 236.dp),
-                        strong = true,
-                        radius = RefractDimens.cardRadius,
-                        auroraEdge = false,
-                        contentPadding = PaddingValues(12.dp),
+                // Compact horizontal folder chips keep folder switching accessible above the 3D carousel on phones.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
                     ) {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                            FolderPanelHeader(
-                                onCreate = { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = selectedFolder?.id) },
+                        items(rows, key = { it.key }) { row ->
+                            TagChip(
+                                label = "${row.title} · ${row.count}",
+                                tone = if (row.key == selectedKey) TagTone.SELECTED else TagTone.NEUTRAL,
+                                onClick = { selectedKey = row.key },
                             )
-                            Spacer(Modifier.height(4.dp))
-                            rows.forEachIndexed { index, row ->
-                                FolderTreeRowView(
-                                    row = row,
-                                    index = index,
-                                    selected = row.key == selectedKey,
-                                    onClick = { selectedKey = row.key },
-                                )
-                            }
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    FolderContentHeader(
-                        title = selectedTitle,
-                        count = visibleNotes.size,
-                        selectedFolder = selectedFolder,
-                        onCreateChild = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = folder.id) } },
-                        onRename = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.RENAME, folderId = folder.id, initial = folder.name) } },
-                        onDelete = selectedFolder?.let { folder -> { deleteTarget = folder } },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FolderNotesList(
-                        notes = visibleNotes,
-                        paths = paths,
-                        onOpenNote = onOpenNote,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+                    Spacer(Modifier.width(6.dp))
+                    GlassIconButton(Icons.Outlined.CreateNewFolder, "新建文件夹", onCreateFolder, size = 36.dp)
                 }
+                Spacer(Modifier.height(8.dp))
+                FolderViewModeToggle(
+                    archiveMode = archiveMode,
+                    onModeChange = { archiveMode = it },
+                    selectedTitle = selectedTitle,
+                    count = visibleNotes.size,
+                    selectedFolder = selectedFolder,
+                    showFolderActions = true,
+                    onCreateChild = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = folder.id) } },
+                    onRename = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.RENAME, folderId = folder.id, initial = folder.name) } },
+                    onDelete = selectedFolder?.let { folder -> { deleteTarget = folder } },
+                )
+                Spacer(Modifier.height(6.dp))
+                FolderArchiveArea(
+                    notes = visibleNotes,
+                    archiveItems = archiveItems,
+                    archiveMode = archiveMode,
+                    selectedKey = selectedKey,
+                    selectedTitle = selectedTitle,
+                    paths = paths,
+                    selectedFolder = selectedFolder,
+                    onOpenNote = onOpenNote,
+                    onShowAll = { selectedKey = KEY_ALL },
+                    onCreateNote = onCreateNote,
+                    bottomContentPadding = bottomContentPadding,
+                    selectedIds = selectedIds,
+                    selectionMode = selectionMode,
+                    onToggleSelect = onToggleSelect,
+                    onEnterSelection = onEnterSelection,
+                    onCreateChild = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.CREATE, parentId = folder.id) } },
+                    onRename = selectedFolder?.let { folder -> { nameDialog = FolderNameDialogState(FolderDialogMode.RENAME, folderId = folder.id, initial = folder.name) } },
+                    onDelete = selectedFolder?.let { folder -> { deleteTarget = folder } },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
             }
         }
     }
@@ -342,6 +422,125 @@ fun FolderExplorerPane(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FolderViewModeToggle(
+    archiveMode: Boolean,
+    onModeChange: (Boolean) -> Unit,
+    selectedTitle: String,
+    count: Int,
+    selectedFolder: Folder?,
+    showFolderActions: Boolean,
+    onCreateChild: (() -> Unit)?,
+    onRename: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val c = Refract.colors
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TagChip(label = "档案翻阅", tone = if (archiveMode) TagTone.SELECTED else TagTone.NEUTRAL, onClick = { onModeChange(true) })
+        TagChip(label = "平面列表", tone = if (!archiveMode) TagTone.SELECTED else TagTone.NEUTRAL, onClick = { onModeChange(false) })
+        Text(
+            text = "$selectedTitle · $count 条",
+            style = Refract.type.monoSmall,
+            color = c.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+        )
+        if (showFolderActions && selectedFolder != null) {
+            if (onCreateChild != null) GlassIconButton(Icons.Outlined.Add, "新建子文件夹", onCreateChild, size = 32.dp)
+            if (onRename != null) GlassIconButton(Icons.Outlined.DriveFileRenameOutline, "重命名文件夹", onRename, size = 32.dp)
+            if (onDelete != null) GlassIconButton(Icons.Outlined.DeleteOutline, "删除文件夹", onDelete, tint = c.danger, size = 32.dp)
+        }
+    }
+}
+
+@Composable
+private fun FolderArchiveArea(
+    notes: List<NoteSummary>,
+    archiveItems: List<ArchiveDeckItem>,
+    archiveMode: Boolean,
+    selectedKey: Long,
+    selectedTitle: String,
+    paths: Map<Long, String>,
+    selectedFolder: Folder?,
+    onOpenNote: (Long, String?) -> Unit,
+    onShowAll: () -> Unit,
+    onCreateNote: (() -> Unit)?,
+    bottomContentPadding: Dp,
+    selectedIds: Set<Long>,
+    selectionMode: Boolean,
+    onToggleSelect: ((Long) -> Unit)?,
+    onEnterSelection: ((Long) -> Unit)?,
+    onCreateChild: (() -> Unit)?,
+    onRename: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val c = Refract.colors
+    Column(modifier) {
+        if (archiveMode) {
+            if (archiveItems.isEmpty()) {
+                ArchiveSlab(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), contentPadding = PaddingValues(22.dp)) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).background(c.amber))
+                            Spacer(Modifier.width(8.dp))
+                            Text("EMPTY ARCHIVE / 空目录", style = Refract.type.label, color = c.inkSecondary)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("该文件夹暂无笔记", style = Refract.type.heading, color = c.inkPrimary)
+                        Spacer(Modifier.height(6.dp))
+                        Text("当前文件夹内没有可用于 3D 档案翻阅的笔记。可切回「全部笔记」浏览，或新建一条笔记。", style = Refract.type.bodySmall, color = c.inkSecondary)
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LimeAction(text = "查看全部笔记", onClick = onShowAll, compact = true)
+                            if (onCreateNote != null) {
+                                LimeAction(text = "写一条笔记", onClick = onCreateNote, compact = true)
+                            }
+                        }
+                    }
+                }
+            } else {
+                val deckModifier = Modifier.fillMaxWidth().weight(1f).padding(bottom = bottomContentPadding)
+                key(selectedKey) {
+                    ArchiveDeck(
+                        items = archiveItems,
+                        modifier = deckModifier,
+                        onOpenItem = { id -> onOpenNote(id, null) },
+                        onToggleSelect = onToggleSelect,
+                    )
+                }
+            }
+        } else {
+            // 平面列表：文件夹与笔记列表（与 3D 档案翻阅共享同一个当前文件夹过滤）。
+            FolderContentHeader(
+                title = selectedTitle,
+                count = notes.size,
+                selectedFolder = selectedFolder,
+                onCreateChild = onCreateChild,
+                onRename = onRename,
+                onDelete = onDelete,
+            )
+            Spacer(Modifier.height(8.dp))
+            FolderNotesList(
+                notes = notes,
+                paths = paths,
+                onOpenNote = onOpenNote,
+                selectedIds = selectedIds,
+                selectionMode = selectionMode,
+                onToggleSelect = onToggleSelect ?: {},
+                onEnterSelection = onEnterSelection,
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(bottom = bottomContentPadding),
+            )
         }
     }
 }
@@ -506,6 +705,10 @@ private fun FolderNotesList(
     paths: Map<Long, String>,
     onOpenNote: (Long, String?) -> Unit,
     modifier: Modifier = Modifier,
+    selectedIds: Set<Long> = emptySet(),
+    selectionMode: Boolean = false,
+    onToggleSelect: (Long) -> Unit = {},
+    onEnterSelection: ((Long) -> Unit)? = null,
 ) {
     val c = Refract.colors
     if (notes.isEmpty()) {
@@ -538,7 +741,10 @@ private fun FolderNotesList(
                     index = index,
                     note = note,
                     folderLabel = note.folderId?.let { paths[it] } ?: "未分类",
-                    onClick = { onOpenNote(note.id, null) },
+                    selected = note.id in selectedIds,
+                    selectionMode = selectionMode,
+                    onClick = { if (selectionMode) onToggleSelect(note.id) else onOpenNote(note.id, null) },
+                    onLongClick = { onEnterSelection?.invoke(note.id) },
                 )
             }
         }
@@ -547,7 +753,7 @@ private fun FolderNotesList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolderNoteRow(index: Int, note: NoteSummary, folderLabel: String, onClick: () -> Unit) {
+private fun FolderNoteRow(index: Int, note: NoteSummary, folderLabel: String, selected: Boolean = false, selectionMode: Boolean = false, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val c = Refract.colors
     val typeCode = when {
         note.hasBlockKind(BlockKinds.AUDIO) -> "AUD"
@@ -557,12 +763,17 @@ private fun FolderNoteRow(index: Int, note: NoteSummary, folderLabel: String, on
     ArchiveSlab(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
+        onLongClick = onLongClick,
         entranceKey = note.id,
         entranceIndex = index,
         contentPadding = PaddingValues(15.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    SelectionMark(selected = selected)
+                    Spacer(Modifier.width(8.dp))
+                }
                 LabInfinityLogo(Modifier.size(width = 20.dp, height = 11.dp), color = c.inkSecondary)
                 Spacer(Modifier.width(7.dp))
                 Text(folderLabel, style = Refract.type.monoSmall, color = c.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -624,9 +835,11 @@ private fun FolderNoteRow(index: Int, note: NoteSummary, folderLabel: String, on
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ArchiveSlab(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     entranceKey: Any? = null,
     entranceIndex: Int? = null,
     contentPadding: PaddingValues = PaddingValues(14.dp),
@@ -653,11 +866,12 @@ private fun ArchiveSlab(
         label = "slab-press",
     )
     val shape = RoundedCornerShape(RefractDimens.cardRadius)
-    val clickableModifier = if (onClick != null) {
-        Modifier.clickable(
+    val clickableModifier = if (onClick != null || onLongClick != null) {
+        Modifier.combinedClickable(
             interactionSource = interaction,
             indication = null,
-            onClick = onClick,
+            onClick = onClick ?: {},
+            onLongClick = onLongClick,
         )
     } else {
         Modifier

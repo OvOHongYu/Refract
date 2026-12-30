@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -113,6 +112,7 @@ import com.refract.study.designsystem.component.GlassIconButton
 import com.refract.study.designsystem.component.GlassPanel
 import com.refract.study.designsystem.component.LabSectionRule
 import com.refract.study.designsystem.component.LimeAction
+import com.refract.study.designsystem.component.MultiImagePickerContract
 import com.refract.study.designsystem.component.PrismSpinner
 import com.refract.study.designsystem.component.TagChip
 import com.refract.study.designsystem.component.TagTone
@@ -237,7 +237,7 @@ fun EditorScreen(
     var showTagDialog by rememberSaveable { mutableStateOf(false) }
     var autoRecorded by rememberSaveable { mutableStateOf(false) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+    val imagePicker = rememberLauncherForActivityResult(MultiImagePickerContract()) { uris ->
         uris.forEach { viewModel.addImage(it) }
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -413,7 +413,7 @@ fun EditorScreen(
                         enabled = !state.loading && state.noteId > 0,
                         onType = viewModel::applyType,
                         onAddParagraph = { viewModel.addBlockAfter(state.focusedBlockId ?: state.blocks.lastOrNull()?.id, BlockType.PARAGRAPH) },
-                        onPickImage = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onPickImage = { imagePicker.launch(Unit) },
                         onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                         onToggleRecord = requestRecord,
                     )

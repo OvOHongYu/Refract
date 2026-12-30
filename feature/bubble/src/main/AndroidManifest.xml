@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
     <application>
         <service
             android:name="com.refract.study.feature.bubble.BubbleOverlayService"
@@ -8,7 +10,11 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Background quick-capture floating bubble for notes" />
+                android:value="Always-on quick-capture floating bubble for notes, screenshot and search" />
         </service>
+        <service
+            android:name="com.refract.study.feature.bubble.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

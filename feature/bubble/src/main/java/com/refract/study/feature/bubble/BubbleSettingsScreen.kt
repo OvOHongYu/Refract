@@ -118,7 +118,8 @@ fun BubbleSettingsScreen(onBack: () -> Unit) {
                     pendingEnable = false
                     scope.launch {
                         container.settings.setBubbleEnabled(true)
-                        container.messages.show("后台速记悬浮球已开启，离开应用时会出现")
+                        BubbleController.sync(context)
+                        container.messages.show("速记悬浮球已开启，将在前台与后台常驻显示")
                     }
                 }
             }
@@ -146,7 +147,8 @@ fun BubbleSettingsScreen(onBack: () -> Unit) {
             } else {
                 scope.launch {
                     container.settings.setBubbleEnabled(true)
-                    container.messages.show("后台速记悬浮球已开启，离开应用时会出现")
+                    BubbleController.sync(context)
+                    container.messages.show("速记悬浮球已开启，将在前台与后台常驻显示")
                 }
             }
         } else {
@@ -214,7 +216,7 @@ fun BubbleSettingsScreen(onBack: () -> Unit) {
                             Text("悬浮球", style = Refract.type.display.copy(fontSize = 32.sp, lineHeight = 36.sp), color = c.inkPrimary)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "离开折光时，一枚贴边的速记球会停在屏幕边缘。点按它，就能在任何应用之上写入文字、添加图片或录音。",
+                                "开启后，一枚贴边的速记球会常驻在屏幕边缘（无论折光在前台还是后台）。点按即可速记、多选图片、框选屏幕区域截图，或快捷搜索笔记直接跳转编辑。",
                                 style = Refract.type.bodySmall,
                                 color = c.inkSecondary,
                             )
@@ -252,7 +254,7 @@ fun BubbleSettingsScreen(onBack: () -> Unit) {
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "拖动可换边或调整高度；回到折光后自动收起。",
+                                    "拖动可换边或调整高度；前后台均常驻显示。",
                                     style = Refract.type.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
                                     color = c.inkSecondary,
                                 )
@@ -402,7 +404,7 @@ fun BubbleSettingsScreen(onBack: () -> Unit) {
                                         when {
                                             pendingEnable -> "等待悬浮窗授权。授权返回后会自动开启。"
                                             prefs.bubbleEnabled && !canDraw -> "系统里的悬浮窗权限已被关闭，悬浮球暂时无法显示。"
-                                            prefs.bubbleEnabled -> "已开启。按 Home 或切换到其他应用时会自动出现。"
+                                            prefs.bubbleEnabled -> "已开启。悬浮球将在折光前台与后台常驻显示（专注屏蔽规则除外）。"
                                             else -> "默认关闭。开启后才会在离开折光时显示。"
                                         },
                                         style = Refract.type.bodySmall,

@@ -1,5 +1,6 @@
 package com.refract.study
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,8 +10,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.core.view.WindowCompat
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.refract.study.core.RefractApp
 import com.refract.study.designsystem.theme.RefractTheme
@@ -21,18 +23,21 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as RefractApp).container
-
-    @Volatile
-    private var bubbleEnabled: Boolean = false
+    private val pendingOpenNoteId = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntentExtra(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
         )
         lifecycleScope.launch {
-            container.settings.preferences.collect { prefs -> bubbleEnabled = prefs.bubbleEnabled }
+            container.settings.preferences.collect { prefs ->
+                if (prefs.bubbleEnabled && BubbleController.canDrawOverlays(this@MainActivity)) {
+                    BubbleController.sync(applicationContext)
+                }
+            }
         }
         setContent {
             val prefs by container.settings.preferences.collectAsState(initial = com.refract.study.core.model.UserPreferences())
@@ -47,26 +52,39 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = lightBars
             }
             RefractTheme(pack = pack, motionEnabled = !prefs.reduceMotion) {
-                RefractRoot(container)
+                RefractRoot(
+                    container,
+                    pendingOpenNoteId = pendingOpenNoteId.value,
+                    onConsumeOpenNote = { pendingOpenNoteId.value = null },
+                )
             }
         }
     }
 
-    /**
-     * Called just before the main activity leaves the foreground (Home, Recents, etc.). At this
-     * moment the process is still foreground-eligible to start the bubble foreground service.
-     */
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (bubbleEnabled && BubbleController.canDrawOverlays(this)) {
-            BubbleController.showAfterLeave(this)
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntentExtra(intent)
+    }
+
+    private fun handleIntentExtra(intent: Intent?) {
+        val id = intent?.getLongExtra(EXTRA_OPEN_NOTE_ID, -1L) ?: -1L
+        intent?.removeExtra(EXTRA_OPEN_NOTE_ID)
+        if (id > 0L) pendingOpenNoteId.value = id
     }
 
     override fun onStart() {
         super.onStart()
-        // Returning to the app always dismisses the floating bubble and any open quick-capture panel.
-        BubbleController.hideAndStop(this)
-        QuickCaptureActivity.finishIfOpen()
+        // Keep the bubble always resident in foreground as well; never hide or stop it on return.
+        BubbleController.sync(this)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        BubbleController.showAfterLeave(this)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_NOTE_ID = "com.refract.study.extra.OPEN_NOTE_ID"
     }
 }

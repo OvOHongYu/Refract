@@ -140,6 +140,8 @@ class SettingsRepository(
         secretTick.value++
     }
 
+    suspend fun setTransitionEnabled(value: Boolean) = dataStore.edit { it[Keys.TRANSITION_ENABLED] = value }
+
     suspend fun setBubbleEnabled(value: Boolean) = dataStore.edit { it[Keys.BUBBLE_ENABLED] = value }
 
     suspend fun setBubbleSuppressDuringFocus(value: Boolean) = dataStore.edit { it[Keys.BUBBLE_SUPPRESS_FOCUS] = value }
@@ -175,6 +177,7 @@ class SettingsRepository(
         return UserPreferences(
             themePack = this[Keys.THEME_PACK] ?: defaults.themePack,
             reduceMotion = this[Keys.REDUCE_MOTION] ?: defaults.reduceMotion,
+            transitionEnabled = this[Keys.TRANSITION_ENABLED] ?: defaults.transitionEnabled,
             haptics = this[Keys.HAPTICS] ?: defaults.haptics,
             seedDemoDone = this[Keys.DEMO_DONE] ?: defaults.seedDemoDone,
             aiConsent = this[Keys.AI_CONSENT] ?: defaults.aiConsent,
@@ -197,6 +200,7 @@ class SettingsRepository(
     private object Keys {
         val THEME_PACK = stringPreferencesKey("theme_pack")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val TRANSITION_ENABLED = booleanPreferencesKey("transition_enabled")
         val HAPTICS = booleanPreferencesKey("haptics")
         val DEMO_DONE = booleanPreferencesKey("demo_done")
         val AI_CONSENT = booleanPreferencesKey("ai_consent")

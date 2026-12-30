@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +36,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +49,9 @@ import androidx.compose.ui.unit.sp
 import com.refract.study.designsystem.theme.LabCondensed
 import com.refract.study.designsystem.theme.Refract
 import com.refract.study.designsystem.theme.RefractMotion
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 private val LabInk = Color(0xFF0B0C0A)
@@ -342,10 +347,12 @@ fun WarpTransitionOverlay(
     triggerKey: Any?,
     enabled: Boolean = true,
     code: String = "RL",
+    onCovered: (() -> Unit)? = null,
 ) {
     var previous by remember { mutableStateOf<Any?>(null) }
     var visible by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
+    val currentOnCovered by rememberUpdatedState(onCovered)
 
     LaunchedEffect(triggerKey, enabled) {
         if (!enabled) {
@@ -359,32 +366,21 @@ fun WarpTransitionOverlay(
         if (old == null || old == triggerKey) return@LaunchedEffect
         visible = true
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(RefractMotion.WarpMs, easing = LinearEasing))
+        // Segment 1: expand contour until it fully covers the screen (p = 0.48).
+        progress.animateTo(0.48f, tween(RefractMotion.WarpCoverMs, easing = LinearEasing))
+        // Screen is 100% solid ink at this exact frame: switch the route now under black cover.
+        currentOnCovered?.invoke()
+        // Segment 2: contract geometrically from full cover to a point and release.
+        progress.animateTo(1f, tween(RefractMotion.WarpMs - RefractMotion.WarpCoverMs, easing = LinearEasing))
         visible = false
     }
 
+    val morphPath = remember { android.graphics.Path() }
+    val morphFillPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL; color = android.graphics.Color.rgb(11, 12, 10) } }
+    val morphRimPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; color = android.graphics.Color.rgb(192, 227, 50) } }
+
     if (visible) {
         val p = progress.value
-        val scale: Float
-        val alpha: Float
-        when {
-            p < 0.16f -> {
-                val t = p / 0.16f
-                scale = 0.20f + 1.65f * (1f - (1f - t) * (1f - t) * (1f - t))
-                alpha = 1f
-            }
-            p < 0.50f -> {
-                val t = (p - 0.16f) / 0.34f
-                scale = 1.85f - 1.55f * (1f - (1f - t) * (1f - t))
-                alpha = 1f
-            }
-            else -> {
-                val t = ((p - 0.50f) / 0.50f).coerceIn(0f, 1f)
-                scale = (0.30f * (1f - t)).coerceAtLeast(0.001f)
-                alpha = if (p < 0.80f) 1f else ((1f - p) / 0.20f).coerceIn(0f, 1f)
-            }
-        }
-        val rotation = if (p < 0.55f) -16f * (1f - (p / 0.55f).coerceAtMost(1f)) else 0f
         Box(
             Modifier
                 .fillMaxSize()
@@ -392,44 +388,135 @@ fun WarpTransitionOverlay(
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val outer = size.minDimension * 0.85f * scale
-                rotate(rotation, pivot = Offset(size.width / 2f, size.height / 2f)) {
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val r = outer
-                    val inner = r * 0.48f
-                    val path = Path().apply {
-                        moveTo(cx, cy - r)
-                        cubicTo(cx + inner * 0.18f, cy - inner * 0.32f, cx + inner * 0.32f, cy - inner * 0.18f, cx + r, cy)
-                        cubicTo(cx + inner * 0.32f, cy + inner * 0.18f, cx + inner * 0.18f, cy + inner * 0.32f, cx, cy + r)
-                        cubicTo(cx - inner * 0.18f, cy + inner * 0.32f, cx - inner * 0.32f, cy + inner * 0.18f, cx - r, cy)
-                        cubicTo(cx - inner * 0.32f, cy - inner * 0.18f, cx - inner * 0.18f, cy - inner * 0.32f, cx, cy - r)
-                        close()
-                    }
-                    val squareMorph = ((p - 0.26f) / 0.20f).coerceIn(0f, 1f)
-                    drawPath(path, LabInk.copy(alpha = alpha * (1f - squareMorph)))
-                    if (squareMorph > 0f) {
-                        val side = outer * 1.45f
-                        drawRoundRect(
-                            color = LabInk.copy(alpha = alpha * squareMorph),
-                            topLeft = Offset(cx - side / 2f, cy - side / 2f),
-                            size = Size(side, side),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(side * 0.05f),
-                        )
+                val contour = shutterContour(p, size.width / 2f, size.height / 2f, size.width, size.height, 1.dp.toPx())
+                fillNativeSmoothPath(morphPath, contour)
+                morphRimPaint.strokeWidth = 1.5.dp.toPx()
+                drawIntoCanvas { composeCanvas ->
+                    val nc = composeCanvas.nativeCanvas
+                    // True shape-tween: one continuously interpolated contour at constant opacity (no crossfade).
+                    nc.drawPath(morphPath, morphFillPaint)
+                    if (p in 0.04f..0.40f || p in 0.56f..0.84f) {
+                        nc.drawPath(morphPath, morphRimPaint)
                     }
                 }
             }
+            val labelVisible = p in 0.42f..0.72f
+            val labelScale = 0.72f + 0.28f * ((p - 0.42f) / 0.10f).coerceIn(0f, 1f)
             Text(
                 code.uppercase().take(6),
                 fontFamily = LabCondensed,
                 fontWeight = FontWeight.Black,
                 fontSize = 26.sp,
-                color = LabPaper.copy(alpha = alpha.coerceIn(0f, 1f)),
+                color = LabPaper,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (labelVisible) 1f else 0f
+                    scaleX = labelScale
+                },
             )
         }
     }
 }
 
+private fun morphEase(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).let { it * it * it } / 2f
+}
+
+private fun outCubic(t: Float): Float {
+    val u = 1f - t.coerceIn(0f, 1f)
+    return 1f - u * u * u
+}
+
+/** Radial polar radius of a rounded square/rect (superellipse exponent n). */
+private fun superellipseRadius(angle: Float, rx: Float, ry: Float, n: Float): Float {
+    val c = abs(cos(angle) / rx.toDouble()).pow(n.toDouble())
+    val s = abs(sin(angle) / ry.toDouble()).pow(n.toDouble())
+    return (1.0 / (c + s)).pow(1.0 / n.toDouble()).toFloat()
+}
+
+private const val SHUTTER_SAMPLES = 128
+
+/**
+ * Single-contour shape-tween profile (720ms):
+ * small rounded seed square -> concave 4-point star -> full-screen rounded rectangle ->
+ * compact rounded square node -> point. All 128 polar vertices are interpolated directly; opacity stays 1.
+ */
+private fun shutterContour(p: Float, cx: Float, cy: Float, w: Float, h: Float, dp: Float): List<Offset> {
+    val diagonalHalf = kotlin.math.sqrt(w * w + h * h) * 0.5f
+    val minDim = minOf(w, h)
+    val out = ArrayList<Offset>(SHUTTER_SAMPLES)
+
+    fun seedRadius(a: Float): Float = superellipseRadius(a, 14f * dp, 14f * dp, 8f)
+    fun starRadius(a: Float, phase: Float): Float {
+        val outer = minDim * 0.40f
+        val inner = minDim * 0.07f
+        val spike = abs(cos(2.0 * (a + phase))).pow(2.2).toFloat()
+        return inner + (outer - inner) * spike
+    }
+    fun rectRadius(a: Float, cover: Float, n: Float): Float {
+        val rx = w * 0.5f * cover
+        val ry = h * 0.5f * cover
+        val raw = superellipseRadius(a, rx, ry, n)
+        val diagNow = superellipseRadius(0.785398f, rx, ry, n)
+        return if (cover >= 1f) raw * (diagonalHalf * 1.04f / diagNow) else raw
+    }
+    fun nodeRadius(a: Float, side: Float): Float = superellipseRadius(a, side, side, 10f)
+
+    for (i in 0 until SHUTTER_SAMPLES) {
+        val a = (2.0 * Math.PI * i / SHUTTER_SAMPLES).toFloat()
+        val r: Float = when {
+            p < 0.20f -> {
+                val m = outCubic(p / 0.20f)
+                val seed = seedRadius(a)
+                val star = starRadius(a, -0.36f * (1f - m))
+                seed + (star - seed) * m
+            }
+            p < 0.46f -> {
+                val m = morphEase((p - 0.20f) / 0.26f)
+                val star = starRadius(a, 0f)
+                val rect = rectRadius(a, 1.04f, 14f)
+                star + (rect - star) * m
+            }
+            p < 0.56f -> rectRadius(a, 1.04f, 14f)
+            p < 0.80f -> {
+                val m = morphEase((p - 0.56f) / 0.24f)
+                val rect = rectRadius(a, 1.04f, 14f)
+                val node = nodeRadius(a, minDim * 0.11f)
+                rect + (node - rect) * m
+            }
+            else -> {
+                val shrink = 1f - outCubic((p - 0.80f) / 0.20f)
+                nodeRadius(a, minDim * 0.11f) * shrink
+            }
+        }
+        out.add(Offset(cx + r * cos(a), cy + r * sin(a)))
+    }
+    return out
+}
+
+/** Closed Catmull-Rom spline converted to native cubic Bezier path (smooth through interpolated vertices). */
+private fun fillNativeSmoothPath(path: android.graphics.Path, points: List<Offset>) {
+    path.rewind()
+    val n = points.size
+    if (n < 3) return
+    path.moveTo(points[0].x, points[0].y)
+    for (i in 0 until n) {
+        val p0 = points[(i - 1 + n) % n]
+        val p1 = points[i]
+        val p2 = points[(i + 1) % n]
+        val p3 = points[(i + 2) % n]
+        // Lower spline tension (0.11) keeps concave star tips pointed while staying smooth on rounded sides.
+        path.cubicTo(
+            p1.x + (p2.x - p0.x) * 0.11f,
+            p1.y + (p2.y - p0.y) * 0.11f,
+            p2.x - (p3.x - p1.x) * 0.11f,
+            p2.y - (p3.y - p1.y) * 0.11f,
+            p2.x,
+            p2.y,
+        )
+    }
+    path.close()
+}
 @Composable
 fun LabArcDial(
     progress: Float,
